@@ -1,13 +1,34 @@
 {
+  "enabledPlugins": {
+    "gamedev@awesome-gamedev-agent-skills": true,
+    "astryx@astryx": true,
+    "unslop@heydamir": true,
+    "harness@harness-marketplace": true
+  },
   "extraKnownMarketplaces": {
     "awesome-gamedev-agent-skills": {
       "source": {
         "source": "github",
         "repo": "gamedev-skills/awesome-gamedev-agent-skills"
       }
+    },
+    "astryx": {
+      "source": {
+        "source": "github",
+        "repo": "meta/astryx"
+      }
+    },
+    "heydamir": {
+      "source": {
+        "source": "github",
+        "repo": "heydamir/unslop"
+      }
+    },
+    "harness-marketplace": {
+      "source": {
+        "source": "github",
+        "repo": "revfactory/harness"
+      }
     }
-  },
-  "enabledPlugins": {
-    "gamedev@awesome-gamedev-agent-skills": true
   }
 }
