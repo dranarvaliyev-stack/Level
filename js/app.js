@@ -52,6 +52,110 @@
     $('camera-on').focus();
   });
 
+  /* ----------------------------------------------------------- tracking */
+
+  const store = {
+    get(k, d) {
+      try {
+        const v = localStorage.getItem(`level:${k}`);
+        return v == null ? d : JSON.parse(v);
+      } catch {
+        return d;
+      }
+    },
+    set(k, v) {
+      try {
+        localStorage.setItem(`level:${k}`, JSON.stringify(v));
+      } catch {
+        /* storage may be unavailable */
+      }
+    },
+  };
+
+  const settingInputs = { model: $('set-model'), outline: $('set-outline'), light: $('set-light'), predict: $('set-predict') };
+  const saved = store.get('tracking', {});
+  for (const [k, el] of Object.entries(settingInputs)) {
+    if (saved[k] != null) {
+      if (el.type === 'checkbox') el.checked = saved[k];
+      else el.value = saved[k];
+    }
+  }
+  function syncTracking() {
+    const opts = {};
+    for (const [k, el] of Object.entries(settingInputs)) opts[k] = el.type === 'checkbox' ? el.checked : el.value;
+    store.set('tracking', opts);
+    mirror.configure(opts);
+  }
+  for (const el of Object.values(settingInputs)) el.addEventListener('change', syncTracking);
+  syncTracking();
+
+  // Camera already allowed for this site? Open the mirror straight away.
+  navigator.permissions?.query({ name: 'camera' })
+    .then((st) => {
+      if (st.state === 'granted' || location.hash === '#camera') mirror.start();
+    })
+    .catch(() => {
+      if (location.hash === '#camera') mirror.start();
+    });
+
+  /* -------------------------------------------------------- measurements */
+
+  const SIZES = [['XS', 86], ['S', 94], ['M', 102], ['L', 110], ['XL', 118], ['XXL', Infinity]];
+  const FIT_WIDTH = { slim: 0.96, regular: 1, relaxed: 1.07 };
+  const cm = (m) => (m == null ? '—' : `${Math.round(m * 100)} cm`);
+  let measured = store.get('measured', null);
+  const inChest = $('in-chest');
+  const inHeight = $('in-height');
+  const inFit = $('in-fit');
+  inChest.value = store.get('chest', '');
+  inHeight.value = store.get('height', '');
+  inFit.value = store.get('fitStyle', 'regular');
+
+  function renderMeasure() {
+    const m = measured;
+    const chestEst = m ? m.shoulders * 2.7 : null;
+    const heightRaw = m && m.legs ? m.legs / 0.47 : null;
+    const heightEst = heightRaw > 1.3 && heightRaw < 2.15 ? heightRaw : null;
+    $('m-shoulders').textContent = m ? cm(m.shoulders * 1.2) : '—';
+    $('m-chest').textContent = chestEst ? cm(chestEst) : '—';
+    $('m-sleeve').textContent = m && m.arm ? cm(m.arm) : '—';
+    $('m-torso').textContent = m ? cm(m.torso) : '—';
+    $('m-height').textContent = inHeight.value ? `${Math.round(inHeight.value)} cm` : heightEst ? cm(heightEst) : '—';
+    const chest = Number(inChest.value) || (chestEst ? chestEst * 100 : 0);
+    const size = chest ? SIZES.find(([, max]) => chest < max)[0] : null;
+    const fitStyle = inFit.value;
+    $('m-size').textContent = size ? `${size}${fitStyle === 'slim' && size !== 'XS' ? ' (slim)' : fitStyle === 'relaxed' ? ' (relaxed)' : ''}` : '—';
+    fitInputs.width.value = FIT_WIDTH[fitStyle];
+    syncFit();
+  }
+  for (const [el, key] of [[inChest, 'chest'], [inHeight, 'height'], [inFit, 'fitStyle']]) {
+    el.addEventListener('input', () => {
+      store.set(key, el.value);
+      renderMeasure();
+    });
+  }
+
+  mirror.onMeasure = (m) => {
+    $('measure-btn').disabled = false;
+    if (!m) {
+      $('measure-status').textContent = 'Couldn’t see you clearly enough. Face the camera with shoulders and hips in view, then try again.';
+      return;
+    }
+    measured = m;
+    store.set('measured', m);
+    $('measure-status').textContent = `Measured from ${m.samples} frames. These are estimates from a single camera.`;
+    renderMeasure();
+  };
+  $('measure-btn').addEventListener('click', () => {
+    if (mirror.mode !== 'live' || mirror.tracking !== 'ready') {
+      $('measure-status').textContent = 'Turn on the camera first, then step back into view.';
+      return;
+    }
+    $('measure-btn').disabled = true;
+    $('measure-status').textContent = 'Hold still, facing the camera…';
+    mirror.startMeasure(4);
+  });
+
   $('turn-left').addEventListener('click', () => mirror.turn(-Math.PI / 4));
   $('turn-right').addEventListener('click', () => mirror.turn(Math.PI / 4));
 
@@ -344,6 +448,7 @@
 
   update();
   syncFit();
+  renderMeasure();
 
   // Thumbnails are canvases sized from CSS, so redraw when the layout changes.
   let resizeTimer;

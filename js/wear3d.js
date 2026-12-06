@@ -95,10 +95,10 @@
   // Lengths are in shoulder widths (sw) or fractions of the torso.
   // hem: how far below the hips the hem falls, as a fraction of the torso.
   const CUTS = {
-    tee: { sleeve: 'short', sleeveLen: 0.52, hem: 0.16, bulk: 1, neck: 'crew', dip: 0.09, cuff: null, knit: 'jersey' },
-    polo: { sleeve: 'short', sleeveLen: 0.5, hem: 0.16, bulk: 1.02, neck: 'polo', dip: 0.05, cuff: 'rib', placket: 0.42, buttons: 2, knit: 'pique' },
+    tee: { sleeve: 'short', sleeveLen: 0.52, hem: 0.12, bulk: 1, neck: 'crew', dip: 0.09, cuff: null, knit: 'jersey' },
+    polo: { sleeve: 'short', sleeveLen: 0.5, hem: 0.12, bulk: 1.02, neck: 'polo', dip: 0.05, cuff: 'rib', placket: 0.42, buttons: 2, knit: 'pique' },
     long: { sleeve: 'long', hem: 0.16, bulk: 1, neck: 'crew', dip: 0.09, cuff: 'rib', knit: 'jersey' },
-    shirt: { sleeve: 'long', hem: 0.26, bulk: 1.04, neck: 'shirt', dip: 0.07, cuff: 'shirt', placket: 'full', buttons: 7, knit: 'weave' },
+    shirt: { sleeve: 'long', hem: 0.2, bulk: 1.04, neck: 'shirt', dip: 0.07, cuff: 'shirt', placket: 'full', buttons: 7, knit: 'weave' },
     sweater: { sleeve: 'long', hem: 0.12, bulk: 1.08, neck: 'crew', dip: 0.07, cuff: 'rib', hemRib: true, knit: 'knit' },
     quarterzip: { sleeve: 'long', hem: 0.12, bulk: 1.08, neck: 'stand', dip: 0.03, cuff: 'rib', hemRib: true, zip: 0.5, knit: 'knit' },
     jacket: { sleeve: 'long', hem: 0.22, bulk: 1.14, neck: 'stand', dip: 0.03, cuff: 'plain', zip: 'full', knit: 'twill' },
@@ -124,10 +124,10 @@
   /* ----------------------------------------------------------- body frame */
 
   // Grid sizes.
-  const NCAP = 7;
-  const NBODY = 26;
-  const NU = 56;
-  const SLEEVE_COLS = 22;
+  const NCAP = 9;
+  const NBODY = 44;
+  const NU = 88;
+  const SLEEVE_COLS = 36;
   const SLEEVE_HEAD = 0.13;
 
   /**
@@ -160,7 +160,7 @@
     const neckR = (cut.neck === 'polo' || cut.neck === 'shirt' ? 0.215 : cut.neck === 'stand' ? 0.22 : 0.2) * sw;
     const a0 = 0.5 * sw * bulk;
     const aC = 0.5 * sw * bulk;
-    const aH = Math.max(hw * 0.8, sw * 0.46) * bulk;
+    const aH = Math.max(hw * 0.76, sw * 0.445) * bulk;
     const aW = ((aC + aH) / 2) * 0.96;
 
     const P2 = (p, fb) => (p ? P(p) : fb);
@@ -207,8 +207,16 @@
   function bodyRing(F, v) {
     const top = add(F.Sm, mul(F.up, F.edgeLift));
     const chest = smooth(0, 0.15, v) * (1 - smooth(0.3, 0.75, v));
-    const c = add(lerp(top, F.hemC, v), mul(F.fwdS, 0.035 * F.sw * chest));
-    const side = ortho(lerp(F.sideS, F.sideH, smooth(0.15, 1, v)), F.up, F.sideS);
+    let c = add(lerp(top, F.hemC, v), mul(F.fwdS, 0.035 * F.sw * chest));
+    let side = ortho(lerp(F.sideS, F.sideH, smooth(0.15, 1, v)), F.up, F.sideS);
+    // Secondary motion: the lower body of the garment lags a turn (twist) and
+    // a step (sway), then settles, the way loose cloth does.
+    const lagW = smooth(0.25, 1, v) * v;
+    if (F.twist) {
+      const th = F.twist * lagW;
+      side = add(mul(side, Math.cos(th)), mul(cross(F.up, side), Math.sin(th)));
+    }
+    if (F.sway) c = add(c, mul(F.sway, lagW));
     return {
       c,
       side,
@@ -287,25 +295,83 @@
     arr[i * 3 + 2] = p.z;
   }
 
-  function finish(g) {
+  function finish(g, seam = true) {
     g.attributes.position.needsUpdate = true;
     g.computeVertexNormals();
+    if (!seam) return;
+    // The first and last columns are the same seam: share their normals so
+    // no shading line shows down the back or along the sleeve.
+    const n = g.attributes.normal.array;
+    const { rows, cols } = g.userData;
+    for (let r = 0; r <= rows; r++) {
+      const a = r * (cols + 1) * 3;
+      const b = a + cols * 3;
+      for (let k = 0; k < 3; k++) {
+        const m = (n[a + k] + n[b + k]) / 2;
+        n[a + k] = n[b + k] = m;
+      }
+    }
+    g.attributes.normal.needsUpdate = true;
   }
 
-  function fillTorso(F, g, wrinkles) {
+  function addColors(g) {
+    const n = g.attributes.position.count;
+    g.setAttribute('color', new T.BufferAttribute(new Float32Array(n * 3).fill(1), 3));
+    return g;
+  }
+
+  /**
+   * Cloth folds as a change in radius: soft drape flutes towards the hem,
+   * compression ripples above the waist, and drag lines from the armpits.
+   */
+  function fold(phi, v, r) {
+    if (r < NCAP) return 0;
+    const ap = Math.abs(phi);
+    const drape = 0.016 * Math.pow(v, 2.2) * Math.sin(9 * phi + 1.1 + 2 * Math.sin(3 * phi));
+    const waist = 0.005 * Math.sin(v * 62 + Math.sin(phi * 4) * 1.5) * smooth(0.5, 0.65, v) * (1 - smooth(0.82, 0.95, v));
+    const drag = 0.012 * Math.sin(10 * ap - 26 * v) * smooth(0.04, 0.12, v) * (1 - smooth(0.3, 0.45, v)) * smooth(0.35, 0.6, ap) * (1 - smooth(1.25, 1.5, ap));
+    return drape + waist + drag;
+  }
+
+  function fillTorso(F, g, cloth) {
     const pos = g.attributes.position.array;
+    const col = g.attributes.color?.array;
+    const arms = cloth && col ? F.arms.flatMap((a) => [[a.s, a.e], [a.e, a.w]]) : [];
+    const armR = 0.09 * F.sw;
+    const reach = 0.22 * F.sw;
     let i = 0;
     for (let r = 0; r <= NCAP + NBODY; r++) {
       const R = torsoRing(F, r);
+      const v = r < NCAP ? 0 : R.v;
       for (let c = 0; c <= NU; c++) {
         const phi = (c / NU - 0.5) * 2 * Math.PI;
-        const w = wrinkles
-          ? R.v * (0.009 * Math.sin(7 * phi + 3 * R.v) + 0.018 * R.v * R.v * R.v * Math.sin(5 * phi + 1.3))
-          : 0;
-        writePoint(pos, i++, ringPoint(F, R, phi, 1, 0, R.dip, w));
+        // The back hangs a little lower than the front, like a cut hem.
+        const hemDrop = cloth ? -0.05 * F.sw * Math.pow(v, 6) * (1 - Math.cos(phi)) * 0.5 : 0;
+        const p = ringPoint(F, R, phi, 1, hemDrop, R.dip, cloth ? fold(phi, v, r) : 0);
+        writePoint(pos, i, p);
+        if (col) {
+          // Contact shadow where an arm lies close to the body.
+          let ao = 1;
+          for (const [a, b] of arms) {
+            const d = Math.max(0, segDist(p, a, b) - armR);
+            ao -= 0.32 * Math.exp(-(d * d) / (reach * reach));
+          }
+          // A little darker right under the collar.
+          if (r < 3) ao -= 0.12 * (1 - r / 3);
+          ao = clamp(ao, 0.45, 1);
+          col[i * 3] = col[i * 3 + 1] = col[i * 3 + 2] = ao;
+        }
+        i++;
       }
     }
+    if (col) g.attributes.color.needsUpdate = true;
     finish(g);
+  }
+
+  function segDist(p, a, b) {
+    const ab = sub(b, a);
+    const t = clamp(dot(sub(p, a), ab) / Math.max(1e-6, dot(ab, ab)), 0, 1);
+    return dist(p, add(a, mul(ab, t)));
   }
 
   /** A dense polyline for an arm: shoulder → elbow → wrist, rounded at the elbow. */
@@ -358,9 +424,12 @@
   }
 
   /** Sweep rings along samples; radius(s, total) gives the ring size. */
-  function fillTube(F, g, samples, radius, total) {
+  function fillTube(F, g, samples, radius, total, opts = {}) {
     const pos = g.attributes.position.array;
+    const col = g.attributes.color?.array;
     const { rows, cols } = g.userData;
+    const sw = F.sw;
+    const toBody = opts.inward || null;
     let i = 0;
     let n = null;
     for (let r = 0; r <= rows; r++) {
@@ -370,18 +439,40 @@
       // Parallel transport keeps the seam from twisting.
       n = n ? ortho(n, t, ortho(F.fwdS, t, F.sideS)) : ortho(F.fwdS, t, ortho(F.sideS, t));
       const bn = cross(t, n);
-      const rad = radius(samples[r].s, total);
+      const sAt = samples[r].s;
+      const rad = radius(sAt, total);
       const c = samples[r].p;
+      const u = sAt / sw;
+      // Stacked folds towards the cuff of a long sleeve, soft ripples elsewhere.
+      const stack = opts.folds === 'long' ? smooth(total * 0.6, total * 0.78, sAt) * (1 - smooth(total * 0.82, total * 0.88, sAt)) : 0;
       for (let k = 0; k <= cols; k++) {
         const th = (k / cols) * Math.PI * 2;
-        const co = Math.cos(th) * rad;
-        const si = Math.sin(th) * rad;
-        pos[i * 3] = c.x + n.x * co + bn.x * si;
-        pos[i * 3 + 1] = c.y + n.y * co + bn.y * si;
-        pos[i * 3 + 2] = c.z + n.z * co + bn.z * si;
+        let rr = rad;
+        if (opts.folds) {
+          rr *= 1 + 0.022 * Math.sin(5 * th + 9 * u) * smooth(0.1, 0.3, u) + 0.05 * stack * Math.max(0, Math.sin(u * 38 + Math.sin(th * 2)));
+        }
+        const dx = Math.cos(th);
+        const dy = Math.sin(th);
+        const ox = n.x * dx + bn.x * dy;
+        const oy = n.y * dx + bn.y * dy;
+        const oz = n.z * dx + bn.z * dy;
+        pos[i * 3] = c.x + ox * rr;
+        pos[i * 3 + 1] = c.y + oy * rr;
+        pos[i * 3 + 2] = c.z + oz * rr;
+        if (col) {
+          // Ambient occlusion: the underarm side near the body, and the inside.
+          let ao = 1;
+          if (toBody) {
+            const facing = Math.max(0, ox * toBody.x + oy * toBody.y + oz * toBody.z);
+            ao -= 0.3 * facing * (1 - smooth(0, total * 0.6, sAt));
+          }
+          ao -= 0.18 * (1 - smooth(0, SLEEVE_HEAD * sw * 1.4, sAt));
+          col[i * 3] = col[i * 3 + 1] = col[i * 3 + 2] = clamp(ao, 0.5, 1);
+        }
         i++;
       }
     }
+    if (col) g.attributes.color.needsUpdate = true;
     finish(g);
   }
 
@@ -698,6 +789,29 @@
       }
     }
 
+    // Baked ambient occlusion: the shade under the collar and in the armpits,
+    // where light can't reach in a real garment.
+    ctx.save();
+    ctx.globalCompositeOperation = 'multiply';
+    const under = ctx.createLinearGradient(0, 0, 0, Y(0.16));
+    under.addColorStop(0, 'rgb(150,150,150)');
+    under.addColorStop(1, 'rgb(255,255,255)');
+    ctx.fillStyle = under;
+    ctx.fillRect(0, 0, W, Y(0.16));
+    for (const x of [W * 0.25, W * 0.75]) {
+      const g = ctx.createRadialGradient(x, Y(CAP_LEN + 0.04), 0, x, Y(CAP_LEN + 0.04), PX * 0.32);
+      g.addColorStop(0, 'rgb(165,165,165)');
+      g.addColorStop(1, 'rgb(255,255,255)');
+      ctx.fillStyle = g;
+      ctx.fillRect(x - PX * 0.4, Y(CAP_LEN + 0.04) - PX * 0.4, PX * 0.8, PX * 0.8);
+    }
+    const hemShade = ctx.createLinearGradient(0, H - Y(0.05), 0, H);
+    hemShade.addColorStop(0, 'rgb(255,255,255)');
+    hemShade.addColorStop(1, 'rgb(205,205,205)');
+    ctx.fillStyle = hemShade;
+    ctx.fillRect(0, H - Y(0.05), W, Y(0.05));
+    ctx.restore();
+
     // A small embroidered crest on the wearer's left chest (the left of the
     // texture's front, which the mirror shows on the left too).
     if (product.emblem) {
@@ -758,6 +872,38 @@
 
   const TMP = {};
 
+  /** A soft studio for reflections: a dim room with a big softbox overhead. */
+  function studioEnvironment(renderer) {
+    const room = new T.Scene();
+    const box = new T.Mesh(new T.BoxGeometry(10, 10, 10), new T.MeshBasicMaterial({ color: 0x5a5650, side: T.BackSide }));
+    room.add(box);
+    const panel = (w, h, x, y, z, ry, rx, c) => {
+      const m = new T.Mesh(new T.PlaneGeometry(w, h), new T.MeshBasicMaterial({ color: c, side: T.DoubleSide }));
+      m.position.set(x, y, z);
+      m.rotation.set(rx, ry, 0);
+      room.add(m);
+    };
+    panel(6, 3, 0, 4.9, 1, 0, Math.PI / 2, 0xffffff); // overhead softbox
+    panel(3, 5, -4.9, 1, 2, Math.PI / 2, 0, 0xfff2e0); // warm key, left
+    panel(2, 5, 4.9, 0.5, -1, -Math.PI / 2, 0, 0xd8e4ff); // cool fill, right
+    panel(8, 2, 0, -4.9, 0, 0, -Math.PI / 2, 0x3a352f); // floor bounce
+    const pmrem = new T.PMREMGenerator(renderer);
+    const tex = pmrem.fromScene(room, 0.04).texture;
+    pmrem.dispose();
+    return tex;
+  }
+
+  /** A critically-ish damped spring, per component. */
+  function spring(state, target, dt, omega = 9, zeta = 0.42) {
+    const k = omega * omega;
+    const c = 2 * zeta * omega;
+    for (const ax of ['x', 'y', 'z']) {
+      const a = -k * (state.p[ax] - target[ax]) - c * state.v[ax];
+      state.v[ax] += a * dt;
+      state.p[ax] += state.v[ax] * dt;
+    }
+  }
+
   class Wear3D {
     static load() {
       return loadThree();
@@ -775,28 +921,54 @@
       this.renderer = new T.WebGLRenderer({ alpha: true, antialias: true, premultipliedAlpha: true, powerPreference: 'high-performance' });
       this.renderer.setPixelRatio(1);
       this.renderer.setClearColor(0x000000, 0);
+      this.renderer.toneMapping = T.NeutralToneMapping ?? T.ACESFilmicToneMapping;
+      this.renderer.toneMappingExposure = 1.18;
       this.canvas = this.renderer.domElement;
       this.maxAniso = this.renderer.capabilities.getMaxAnisotropy();
 
       this.scene = new T.Scene();
+      this.scene.environment = studioEnvironment(this.renderer);
       this.camera = new T.OrthographicCamera(0, 1, 0, -1, -1e5, 1e5);
       this.camera.position.set(0, 0, 0);
 
-      // Soft front light from above-left, a sky/ground fill, and a little ambient.
-      this.scene.add(new T.HemisphereLight(0xfffaf0, 0x4a443c, 0.95));
-      const key = new T.DirectionalLight(0xffffff, 1.9);
-      key.position.set(-0.35, 0.55, 1);
-      this.scene.add(key);
-      this.scene.add(key.target);
-      const rim = new T.DirectionalLight(0xdfe8ff, 0.35);
-      rim.position.set(0.8, 0.2, -0.6);
-      this.scene.add(rim);
-      this.scene.add(new T.AmbientLight(0xffffff, 0.22));
+      // Key light from above-left, a sky/ground fill, a cool rim from behind.
+      this.lights = {
+        hemi: new T.HemisphereLight(0xfffaf0, 0x4a443c, 0.55),
+        key: new T.DirectionalLight(0xffffff, 1.55),
+        rim: new T.DirectionalLight(0xdfe8ff, 0.45),
+      };
+      this.lights.key.position.set(-0.35, 0.6, 1);
+      this.lights.rim.position.set(0.8, 0.3, -0.7);
+      for (const l of Object.values(this.lights)) this.scene.add(l);
+      this.light = { gain: 1, tint: new T.Color(1, 1, 1) };
 
       this.garment = null;
       this.key = '';
+      this.dyn = null;
       this._buildOccluders();
       this._buildMannequin();
+    }
+
+    /**
+     * Match the room: gain ~1 for normal light, lower for a dim room; tint is
+     * the room's average colour, which gently colours the lights.
+     */
+    setLighting(gain, rgb) {
+      this.light.gain = clamp(gain, 0.45, 1.4);
+      if (rgb) {
+        const m = Math.max(rgb[0], rgb[1], rgb[2], 1);
+        this.light.tint.setRGB(0.7 + 0.3 * (rgb[0] / m), 0.7 + 0.3 * (rgb[1] / m), 0.7 + 0.3 * (rgb[2] / m));
+      } else {
+        this.light.tint.setRGB(1, 1, 1);
+      }
+      const { hemi, key, rim } = this.lights;
+      const g = this.light.gain;
+      hemi.intensity = 0.55 * g;
+      key.intensity = 1.55 * g;
+      rim.intensity = 0.45 * g;
+      key.color.copy(this.light.tint);
+      hemi.color.copy(this.light.tint);
+      this.scene.environmentIntensity = 0.9 * g;
     }
 
     /* ---------------------------------------------------------- garment */
@@ -805,6 +977,7 @@
       const key = product ? `${product.id}|${product.kind}|${product._v || 0}` : '';
       if (key === this.key) return;
       this.key = key;
+      this.dyn = null;
       if (this.garment) this._disposeGarment();
       if (product) this.garment = this._buildGarment(product);
     }
@@ -819,19 +992,20 @@
       return t;
     }
 
-    _fabric(map, normalKind, normalRepeat, color = '#ffffff', extra = {}) {
+    _fabric(map, normalKind, normalRepeat, extra = {}) {
       const nmap = this._tex(normalTile(normalKind), false);
       nmap.repeat.set(normalRepeat[0], normalRepeat[1]);
+      const matte = normalKind === 'fleece' || normalKind === 'knit';
       return new T.MeshPhysicalMaterial({
         map,
-        color: new T.Color(color),
         normalMap: nmap,
-        normalScale: new T.Vector2(0.55, 0.55),
-        roughness: normalKind === 'fleece' ? 1 : 0.9,
+        normalScale: new T.Vector2(0.6, 0.6),
+        roughness: matte ? 0.98 : 0.86,
         metalness: 0,
-        sheen: 0.6,
-        sheenRoughness: 0.7,
-        sheenColor: new T.Color(0xffffff).multiplyScalar(0.35),
+        sheen: matte ? 1 : 0.7,
+        sheenRoughness: 0.55,
+        sheenColor: new T.Color(0xffffff).multiplyScalar(0.4),
+        envMapIntensity: 0.8,
         side: T.DoubleSide,
         ...extra,
       });
@@ -847,11 +1021,11 @@
 
       // Torso.
       const torsoMap = keep(this._tex(torsoCanvas(product, cut)), textures);
-      const torsoMat = keep(this._fabric(torsoMap, cut.knit, [CIRCUMFERENCE / STITCH, texH / STITCH]), materials);
-      const torsoGeo = gridGeometry(NCAP + NBODY, NU, (r, c) => [
+      const torsoMat = keep(this._fabric(torsoMap, cut.knit, [CIRCUMFERENCE / STITCH, texH / STITCH], { vertexColors: true }), materials);
+      const torsoGeo = addColors(gridGeometry(NCAP + NBODY, NU, (r, c) => [
         c / NU,
         r < NCAP ? (r / NCAP) * capV : capV + (1 - capV) * ((r - NCAP) / NBODY),
-      ]);
+      ]));
       const torso = new T.Mesh(torsoGeo, torsoMat);
 
       // Sleeves share one tileable fabric texture.
@@ -860,9 +1034,9 @@
       const sleeveLen = cut.sleeve === 'short' ? 0.4 : 1.7;
       const sleeveMap = keep(this._tex(sleeveTile), textures);
       sleeveMap.repeat.set(1.26, sleeveLen);
-      const sleeveMat = keep(this._fabric(sleeveMap, cut.knit, [1.26 / STITCH, sleeveLen / STITCH]), materials);
-      const rows = cut.sleeve === 'short' ? 10 : 30;
-      const sleeves = [0, 1].map(() => new T.Mesh(gridGeometry(rows, SLEEVE_COLS, (r, c) => [c / SLEEVE_COLS, r / rows]), sleeveMat));
+      const sleeveMat = keep(this._fabric(sleeveMap, cut.knit, [1.26 / STITCH, sleeveLen / STITCH], { vertexColors: true }), materials);
+      const rows = cut.sleeve === 'short' ? 16 : 44;
+      const sleeves = [0, 1].map(() => new T.Mesh(addColors(gridGeometry(rows, SLEEVE_COLS, (r, c) => [c / SLEEVE_COLS, r / rows])), sleeveMat));
 
       // Cuffs or armbands.
       let cuffs = [];
@@ -885,8 +1059,10 @@
         const collarMap = keep(this._tex(cv), textures);
         const collarMat = keep(this._fabric(collarMap, rib ? 'rib' : cut.knit, [rib ? 40 : 20, 3]), materials);
         const folded = cut.neck === 'polo' || cut.neck === 'shirt';
-        const cols = 48;
-        collar = new T.Mesh(gridGeometry(folded ? 2 : 1, cols, (r, c) => [c / cols, r / (folded ? 2 : 1)]), collarMat);
+        const cols = 72;
+        const rowsN = folded ? 4 : 2;
+        collar = new T.Mesh(gridGeometry(rowsN, cols, (r, c) => [c / cols, r / rowsN]), collarMat);
+        collar.geometry.userData.folded = folded;
       }
 
       const group = new T.Group();
@@ -910,6 +1086,34 @@
       this.garment = null;
     }
 
+    /** Secondary motion: how far the hem lags behind a turn and a step. */
+    _dynamics(F, now) {
+      const yaw = Math.atan2(F.fwdS.x, F.fwdS.z);
+      const hip = F.hemC;
+      const d = this.dyn;
+      const dt = d ? (now - d.t) / 1000 : 0;
+      if (!d || dt > 0.25 || dt <= 0) {
+        this.dyn = { t: now, yaw: { p: V(yaw), v: V() }, pos: { p: { ...hip }, v: V() } };
+        return;
+      }
+      d.t = now;
+      // Unwrap the yaw so a spin past ±180° doesn't snap.
+      let target = yaw;
+      while (target - d.yaw.p.x > Math.PI) target -= 2 * Math.PI;
+      while (target - d.yaw.p.x < -Math.PI) target += 2 * Math.PI;
+      const steps = Math.ceil(dt / (1 / 120));
+      for (let i = 0; i < steps; i++) {
+        spring(d.yaw, V(target), dt / steps, 8, 0.38);
+        spring(d.pos, hip, dt / steps, 10, 0.4);
+      }
+      F.twist = clamp(d.yaw.p.x - target, -0.55, 0.55);
+      const sway = sub(d.pos.p, hip);
+      sway.y *= 0.2;
+      const m = len(sway);
+      const max = 0.12 * F.sw;
+      F.sway = m > max ? mul(sway, max / m) : sway;
+    }
+
     _updateGarment(F) {
       const g = this.garment;
       const { cut } = g;
@@ -920,14 +1124,15 @@
         const sleeve = g.sleeves[i].geometry;
         const { out, total } = resample(pts, sleeve.userData.rows);
         const radius = sleeveRadius(F, cut, elbowAt);
-        fillTube(F, sleeve, out, radius, total);
+        const inward = mul(F.sideS, -arm.sign);
+        fillTube(F, sleeve, out, radius, total, { folds: cut.sleeve, inward });
         arm.sleeveEnd = out[out.length - 1].p;
         if (g.cuffs[i]) {
           const cuff = g.cuffs[i].geometry;
           const band = cut.sleeve === 'short' ? 0.06 : cut.cuff === 'shirt' ? 0.17 : 0.12;
           const from = clamp(1 - (band * F.sw) / total, 0, 1);
           const { out: cOut } = resample(pts, cuff.userData.rows, from, 1);
-          fillTube(F, cuff, cOut, (s, t) => radius(s, t) * 1.04, total);
+          fillTube(F, cuff, cOut, (s, t) => radius(s, t) * 1.07, total);
         }
       });
 
@@ -940,34 +1145,44 @@
       const R0 = capRing(F, 0);
       const sw = F.sw;
       let i = 0;
-      if (cut.neck === 'polo' || cut.neck === 'shirt') {
+      if (geo.userData.folded) {
+        // Rows: neckline, fold line on top of the stand, a rounded roll, and
+        // the outer edge lying on the shoulders, ending in points at the front.
         const gap = cut.neck === 'polo' ? 0.2 : 0.09;
-        const standH = (cut.neck === 'polo' ? 0.08 : 0.09) * sw;
-        const rowsPts = [[], [], []];
+        const standH = (cut.neck === 'polo' ? 0.085 : 0.095) * sw;
+        const rowsPts = [[], [], [], [], []];
         for (let c = 0; c <= cols; c++) {
           const phi = gap + ((2 * Math.PI - 2 * gap) * c) / cols;
           const fromFront = Math.min(phi, 2 * Math.PI - phi);
           const front = 1 - smooth(gap, gap + 1.2, fromFront);
           const base = ringPoint(F, R0, phi, 1.02, 0, F.dip);
-          const fold = ringPoint(F, R0, phi, 1.0, standH, F.dip * 0.6);
+          const fold = ringPoint(F, R0, phi, 1.01, standH, F.dip * 0.6);
           const al = 0.52 + (cut.neck === 'shirt' ? 0.36 : 0.3) * front;
           const Rc = capRing(F, al);
-          const out = ringPoint(F, Rc, phi, 1.02, 0.025 * sw, F.dip * (1 - smooth(0, 0.6, al)));
+          const out = ringPoint(F, Rc, phi, 1.02, 0.028 * sw, F.dip * (1 - smooth(0, 0.6, al)));
+          const radial = ortho(sub(out, R0.c), F.up, F.fwdS);
+          const roll = add(add(lerp(fold, out, 0.35), mul(radial, 0.03 * sw)), mul(F.up, 0.012 * sw));
+          const mid2 = add(lerp(fold, out, 0.72), mul(radial, 0.012 * sw));
           rowsPts[0].push(base);
           rowsPts[1].push(fold);
-          rowsPts[2].push(out);
+          rowsPts[2].push(roll);
+          rowsPts[3].push(mid2);
+          rowsPts[4].push(out);
         }
         for (const row of rowsPts) for (const p of row) writePoint(pos, i++, p);
-      } else {
-        const stand = cut.neck === 'stand';
-        for (let r = 0; r <= 1; r++) {
-          for (let c = 0; c <= cols; c++) {
-            const phi = (c / cols - 0.5) * 2 * Math.PI;
-            const p = r === 0
-              ? ringPoint(F, R0, phi, 1.0, 0, F.dip)
-              : ringPoint(F, R0, phi, stand ? 0.93 : 0.95, (stand ? 0.14 : 0.05) * sw, F.dip * (stand ? 0.3 : 0.9));
-            writePoint(pos, i++, p);
-          }
+        finish(geo, false);
+        return;
+      }
+      const stand = cut.neck === 'stand';
+      const rowsN = geo.userData.rows;
+      for (let r = 0; r <= rowsN; r++) {
+        const t = r / rowsN;
+        for (let c = 0; c <= cols; c++) {
+          const phi = (c / cols - 0.5) * 2 * Math.PI;
+          // A rib band that rolls slightly outward at its top edge.
+          const scale = stand ? 1 - 0.07 * t : 1 + 0.03 * Math.sin(Math.PI * t) - 0.05 * t;
+          const p = ringPoint(F, R0, phi, scale, (stand ? 0.14 : 0.055) * sw * t, F.dip * (1 - (stand ? 0.7 : 0.1) * t));
+          writePoint(pos, i++, p);
         }
       }
       finish(geo);
@@ -1011,6 +1226,17 @@
       mesh.scale.set(r * sx, r * sy, r * sz);
     }
 
+    /** Orient a mesh by a body frame (side, up, forward). */
+    _orient(mesh, F) {
+      TMP.m ??= new T.Matrix4();
+      TMP.m.makeBasis(
+        new T.Vector3(F.sideS.x, F.sideS.y, F.sideS.z),
+        new T.Vector3(F.up.x, F.up.y, F.up.z),
+        new T.Vector3(F.fwdS.x, F.fwdS.y, F.fwdS.z),
+      );
+      mesh.quaternion.setFromRotationMatrix(TMP.m);
+    }
+
     _updateOccluders(F) {
       const { cyls, sphs } = this.occ;
       for (const m of [...cyls, ...sphs]) m.visible = false;
@@ -1040,9 +1266,12 @@
     /* -------------------------------------------------------- mannequin */
 
     _buildMannequin() {
-      const skin = new T.MeshStandardMaterial({ color: 0xcfc6b5, roughness: 0.75, metalness: 0 });
-      const cyl = new T.CylinderGeometry(1, 1, 1, 24, 1, false);
-      const sph = new T.SphereGeometry(1, 28, 20);
+      // A matte, slightly warm display form with tapered limbs.
+      const skin = new T.MeshPhysicalMaterial({
+        color: 0xd8cebd, roughness: 0.55, metalness: 0, clearcoat: 0.25, clearcoatRoughness: 0.5, envMapIntensity: 0.9,
+      });
+      const taper = (top, bottom) => new T.CylinderGeometry(top, bottom, 1, 32, 1, false);
+      const sph = new T.SphereGeometry(1, 40, 28);
       const mk = (g) => {
         const m = new T.Mesh(g, skin);
         m.frustumCulled = false;
@@ -1052,44 +1281,50 @@
       this.manq = {
         group: new T.Group(),
         torso: mk(torsoGeo),
-        cyls: Array.from({ length: 8 }, () => mk(cyl)),
-        sphs: Array.from({ length: 10 }, () => mk(sph)),
+        neck: mk(taper(0.86, 1)),
+        upper: [mk(taper(1, 0.78)), mk(taper(1, 0.78))],
+        fore: [mk(taper(1, 0.72)), mk(taper(1, 0.72))],
+        legs: [mk(taper(1, 0.62)), mk(taper(1, 0.62))],
+        sphs: Array.from({ length: 12 }, () => mk(sph)),
       };
-      const g = this.manq.group;
-      g.add(this.manq.torso, ...this.manq.cyls, ...this.manq.sphs);
-      g.visible = false;
-      this.scene.add(g);
+      const M = this.manq;
+      M.group.add(M.torso, M.neck, ...M.upper, ...M.fore, ...M.legs, ...M.sphs);
+      M.group.visible = false;
+      this.scene.add(M.group);
     }
 
-    _updateMannequin(body, fit) {
+    _updateMannequin(body) {
       const M = makeFrame(body, { bulk: 0.9, hem: 0.12, dip: 0, neck: 'mannequin' }, { width: 1, length: 1, lift: 0 });
       if (!M) return null;
       M.neckR = 0.15 * M.sw;
       fillTorso(M, this.manq.torso.geometry, false);
-      const { cyls, sphs } = this.manq;
+      const Q = this.manq;
       const sw = M.sw;
-      let ci = 0;
       let si = 0;
-      // Neck and head.
+      // Cylinders run from their +y end (top radius) to -y: place a→b with a at the top.
+      const limb = (mesh, a, b, r) => this._placeCyl(mesh, b, a, r);
       const head = M.head ? mid(M.head.l, M.head.r) : add(M.Sm, mul(M.up, 0.62 * sw));
-      this._placeCyl(cyls[ci++], add(M.Sm, mul(M.up, 0.1 * sw)), add(head, mul(M.up, -0.15 * sw)), 0.14 * sw);
-      const hs = sphs[si++];
-      this._placeSph(hs, add(head, mul(M.up, 0.04 * sw)), sw, 0.25, 0.33, 0.28);
-      // Arms.
-      for (const arm of M.arms) {
-        this._placeSph(sphs[si++], arm.s, 0.095 * sw);
-        this._placeCyl(cyls[ci++], arm.s, arm.e, 0.1 * sw);
-        this._placeSph(sphs[si++], arm.e, 0.09 * sw);
-        this._placeCyl(cyls[ci++], arm.e, arm.w, 0.082 * sw);
+      limb(Q.neck, add(head, mul(M.up, -0.12 * sw)), add(M.Sm, mul(M.up, 0.08 * sw)), 0.15 * sw);
+      const hs = Q.sphs[si++];
+      this._placeSph(hs, add(head, mul(M.up, 0.05 * sw)), sw, 0.245, 0.33, 0.29);
+      this._orient(hs, M);
+      M.arms.forEach((arm, i) => {
+        this._placeSph(Q.sphs[si++], arm.s, 0.1 * sw);
+        limb(Q.upper[i], arm.s, arm.e, 0.105 * sw);
+        this._placeSph(Q.sphs[si++], arm.e, 0.082 * sw);
+        limb(Q.fore[i], arm.e, arm.w, 0.085 * sw);
         const hand = arm.hand ? mid(arm.w, arm.hand) : add(arm.w, mul(norm(sub(arm.w, arm.e)), 0.1 * sw));
-        this._placeSph(sphs[si++], hand, 0.1 * sw, 0.8, 1.25, 0.6);
-      }
+        const hm = Q.sphs[si++];
+        this._placeSph(hm, hand, 0.1 * sw, 0.62, 1.2, 0.42);
+        this._orient(hm, M);
+      });
       // Legs, running off the bottom of the frame.
-      for (const h of [M.Lh, M.Rh]) {
-        const top = add(h, mul(M.up, 0.05 * sw));
-        this._placeCyl(cyls[ci++], top, add(h, mul(M.up, -4 * sw)), 0.19 * sw);
-        this._placeSph(sphs[si++], top, 0.19 * sw);
-      }
+      [M.Lh, M.Rh].forEach((h, i) => {
+        const top = add(add(h, mul(M.up, 0.02 * sw)), mul(M.sideS, (i ? -1 : 1) * 0.03 * sw));
+        limb(Q.legs[i], top, add(h, mul(M.up, -4 * sw)), 0.175 * sw);
+        this._placeSph(Q.sphs[si++], top, 0.175 * sw);
+      });
+      for (; si < Q.sphs.length; si++) Q.sphs[si].visible = false;
       return M;
     }
 
@@ -1099,6 +1334,7 @@
      * Draw the garment for a body.
      * body: points in canvas pixels (y down, z towards the viewer).
      * opts.mannequin: also draw a mannequin wearing it.
+     * opts.time: a timestamp in ms, for the cloth's secondary motion.
      * Returns the WebGL canvas, or null if there was nothing to draw.
      */
     render(body, W, H, opts = {}) {
@@ -1106,7 +1342,7 @@
       const mannequin = Boolean(opts.mannequin);
       if (!this.garment && !mannequin) return null;
 
-      const scale = Math.min(1, 1600 / Math.max(W, H));
+      const scale = Math.min(1, (opts.maxSize || 1600) / Math.max(W, H));
       const rw = Math.max(1, Math.round(W * scale));
       const rh = Math.max(1, Math.round(H * scale));
       const size = this.renderer.getSize(TMP.size || (TMP.size = new T.Vector2()));
@@ -1123,12 +1359,13 @@
       let drew = false;
       this.manq.group.visible = mannequin;
       this.occ.group.visible = !mannequin;
-      if (mannequin) drew = Boolean(this._updateMannequin(body, fit));
+      if (mannequin) drew = Boolean(this._updateMannequin(body));
 
       if (this.garment) {
         const F = makeFrame(body, this.garment.cut, fit);
         this.garment.group.visible = Boolean(F);
         if (F) {
+          this._dynamics(F, opts.time ?? performance.now());
           this._updateGarment(F);
           if (!mannequin) this._updateOccluders(F);
           drew = true;

@@ -13,9 +13,10 @@
 
   const MP_VERSION = '0.10.14';
   const MP_BASE = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VERSION}`;
-  // The "full" model: noticeably steadier than "lite", still real-time on a laptop.
-  const MODEL_URL =
-    'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task';
+  // Three model sizes: "lite" is fastest, "full" is the balanced default,
+  // "heavy" is the most accurate and wants a strong GPU.
+  const modelUrl = (kind) =>
+    `https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_${kind}/float16/1/pose_landmarker_${kind}.task`;
 
   // MediaPipe pose landmark indices. Left and right are the person's own.
   const LM = {
@@ -27,14 +28,20 @@
 
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
-  async function createTracker() {
-    const vision = await import(`${MP_BASE}/vision_bundle.mjs`);
-    const fileset = await vision.FilesetResolver.forVisionTasks(`${MP_BASE}/wasm`);
+  let visionPromise = null;
+  async function createTracker(kind = 'full') {
+    visionPromise ??= import(`${MP_BASE}/vision_bundle.mjs`).then(async (vision) => ({
+      vision,
+      fileset: await vision.FilesetResolver.forVisionTasks(`${MP_BASE}/wasm`),
+    }));
+    const { vision, fileset } = await visionPromise;
     const make = (delegate) =>
       vision.PoseLandmarker.createFromOptions(fileset, {
-        baseOptions: { modelAssetPath: MODEL_URL, delegate },
+        baseOptions: { modelAssetPath: modelUrl(kind), delegate },
         runningMode: 'VIDEO',
         numPoses: 1,
+        // A person mask, used to keep the garment inside your outline.
+        outputSegmentationMasks: true,
         minPoseDetectionConfidence: 0.5,
         minPosePresenceConfidence: 0.5,
         minTrackingConfidence: 0.5,
@@ -65,7 +72,8 @@
       return 1 / (1 + tau / dt);
     }
 
-    filter(x, t) {
+    /** Filtered value, optionally projected `lead` seconds ahead to hide latency. */
+    filter(x, t, lead = 0) {
       if (this.x === null) {
         this.x = x;
         this.t = t;
@@ -77,7 +85,7 @@
       this.dx += (dx - this.dx) * OneEuro.alpha(this.dCutoff, dt);
       const cutoff = this.minCutoff + this.beta * Math.abs(this.dx);
       this.x += (x - this.x) * OneEuro.alpha(cutoff, dt);
-      return this.x;
+      return this.x + this.dx * lead;
     }
   }
 
@@ -168,6 +176,14 @@
       this.body3d = null; // smoothed 3D body (3D tops)
       this.filters = {};
       this.zCal = 0.05; // depth sign calibration, see _body3d
+      this.backFacing = false;
+      this.faceMissing = 0;
+      this.settings = { model: 'full', outline: true, light: true, predict: true };
+      this.mask = null; // low-res person mask, see _readMask
+      this.layer = document.createElement('canvas'); // garment, before masking
+      this.lightTick = 0;
+      this.measure = null; // { until, samples, done }
+      this.onMeasure = null;
       this.kPx = 0; // pixels per metre
       this.lastVideoTime = -1;
       this.lastSeen = 0;
@@ -287,7 +303,7 @@
       } else {
         this.tracking = 'loading';
         this._emit('Camera on. Loading body tracking…', 'busy');
-        this.trackerPromise ??= createTracker();
+        this.trackerPromise ??= createTracker(this.settings.model);
         try {
           this.tracker = await this.trackerPromise;
           if (this.mode === 'live') {
@@ -322,6 +338,188 @@
       this.body3d = null;
       this.filters = {};
       this.hasBody = false;
+      this.mask = null;
+      this.backFacing = false;
+    }
+
+    /** Change tracking options: model ('lite' | 'full' | 'heavy'), outline, light, predict. */
+    async configure(opts) {
+      const model = opts.model && opts.model !== this.settings.model ? opts.model : null;
+      Object.assign(this.settings, opts);
+      if (!this.settings.light) this.wear?.setLighting(1, null);
+      if (!model) return;
+      const old = this.tracker;
+      this.tracker = null;
+      this.trackerPromise = null;
+      old?.close?.();
+      if (this.mode !== 'live') return;
+      this.tracking = 'loading';
+      this._emit(`Loading the ${model === 'heavy' ? 'most accurate' : model === 'lite' ? 'fastest' : 'balanced'} tracker…`, 'busy');
+      this.trackerPromise = createTracker(model);
+      try {
+        this.tracker = await this.trackerPromise;
+        this._resetTracking();
+        if (this.mode === 'live') {
+          this.tracking = 'ready';
+          this._emit('Step back until your shoulders and hips are in frame.', 'busy');
+        }
+      } catch (err) {
+        console.error(err);
+        this.trackerPromise = null;
+        this.tracking = 'failed';
+        this._emit('That tracker couldn’t load. Try another accuracy setting.', 'error');
+      }
+    }
+
+    /** Collect body measurements over the next few seconds. */
+    startMeasure(seconds = 4) {
+      this.measure = { until: performance.now() + seconds * 1000, samples: [] };
+    }
+
+    /** Sample the room's brightness and colour, to light the garment to match. */
+    _sampleLight() {
+      const c = (this._lightCanvas ??= Object.assign(document.createElement('canvas'), { width: 32, height: 18 }));
+      const ctx = c.getContext('2d', { willReadFrequently: true });
+      ctx.drawImage(this.video, 0, 0, 32, 18);
+      const d = ctx.getImageData(4, 2, 24, 14).data;
+      let r = 0;
+      let g = 0;
+      let b = 0;
+      for (let i = 0; i < d.length; i += 4) {
+        r += d[i];
+        g += d[i + 1];
+        b += d[i + 2];
+      }
+      const n = d.length / 4;
+      r /= n;
+      g /= n;
+      b /= n;
+      const lum = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+      const gain = Math.pow(lum / 0.42, 0.6);
+      this.lightGain = this.lightGain ? this.lightGain + (gain - this.lightGain) * 0.3 : gain;
+      this.wear?.setLighting(this.lightGain, [r, g, b]);
+    }
+
+    /**
+     * Read MediaPipe's person mask into a small canvas, grown a little so a
+     * looser garment isn't cut, and blended over time so its edge is steady.
+     */
+    _readMask(mpMask) {
+      const w = mpMask.width;
+      const h = mpMask.height;
+      const data = mpMask.getAsFloat32Array();
+      const mw = 160;
+      const mh = Math.max(1, Math.round((mw * h) / w));
+      const grid = new Float32Array(mw * mh);
+      for (let y = 0; y < mh; y++) {
+        const sy = Math.min(h - 1, Math.floor(((y + 0.5) * h) / mh));
+        for (let x = 0; x < mw; x++) {
+          const sx = Math.min(w - 1, Math.floor(((x + 0.5) * w) / mw));
+          grid[y * mw + x] = data[sy * w + sx];
+        }
+      }
+      // Grow by a few cells (a max filter), then keep a running average.
+      const grow = 3;
+      const tmp = new Float32Array(mw * mh);
+      for (let y = 0; y < mh; y++) {
+        for (let x = 0; x < mw; x++) {
+          let m = 0;
+          for (let k = -grow; k <= grow; k++) {
+            const xx = x + k;
+            if (xx >= 0 && xx < mw) m = Math.max(m, grid[y * mw + xx]);
+          }
+          tmp[y * mw + x] = m;
+        }
+      }
+      const prev = this.mask && this.mask.w === mw && this.mask.h === mh ? this.mask.values : null;
+      const values = new Float32Array(mw * mh);
+      for (let y = 0; y < mh; y++) {
+        for (let x = 0; x < mw; x++) {
+          let m = 0;
+          for (let k = -grow; k <= grow; k++) {
+            const yy = y + k;
+            if (yy >= 0 && yy < mh) m = Math.max(m, tmp[yy * mw + x]);
+          }
+          const i = y * mw + x;
+          values[i] = prev ? prev[i] * 0.4 + m * 0.6 : m;
+        }
+      }
+      const c = this.mask?.canvas || document.createElement('canvas');
+      c.width = mw;
+      c.height = mh;
+      const ctx = c.getContext('2d');
+      const img = ctx.createImageData(mw, mh);
+      for (let i = 0; i < values.length; i++) {
+        img.data[i * 4 + 3] = Math.min(255, Math.max(0, (values[i] - 0.15) * 1.6 * 255));
+      }
+      ctx.putImageData(img, 0, 0);
+      this.mask = { w: mw, h: mh, values, canvas: c };
+    }
+
+    /** Draw the 3D garment, clipped to the (grown) person outline if there is one. */
+    _drawGarment(ctx, gl, W, H, ox, oy, dw, dh) {
+      if (!this.settings.outline || !this.mask) {
+        ctx.drawImage(gl, 0, 0, W, H);
+        return;
+      }
+      const L = this.layer;
+      if (L.width !== W || L.height !== H) {
+        L.width = W;
+        L.height = H;
+      }
+      const lc = L.getContext('2d');
+      lc.globalCompositeOperation = 'source-over';
+      lc.clearRect(0, 0, W, H);
+      lc.drawImage(gl, 0, 0, W, H);
+      lc.globalCompositeOperation = 'destination-in';
+      lc.save();
+      lc.filter = `blur(${Math.max(2, Math.round(W / 300))}px)`;
+      lc.translate(W, 0);
+      lc.scale(-1, 1);
+      lc.drawImage(this.mask.canvas, ox, oy, dw, dh);
+      lc.restore();
+      lc.globalCompositeOperation = 'source-over';
+      ctx.drawImage(L, 0, 0);
+    }
+
+    /** Body measurements from MediaPipe's metric world landmarks. */
+    _sampleMeasure(lm, wl) {
+      const M = this.measure;
+      if (!M) return;
+      const vis = (i) => lm[i].visibility ?? 1;
+      const d = (a, b) => Math.hypot(wl[a].x - wl[b].x, wl[a].y - wl[b].y, wl[a].z - wl[b].z);
+      const facing = vis(LM.nose) > 0.8 && vis(LM.ls) > 0.8 && vis(LM.rs) > 0.8 && vis(LM.lh) > 0.5 && vis(LM.rh) > 0.5;
+      if (facing) {
+        const arm = (s, e, w) => (vis(w) > 0.6 ? d(s, e) + d(e, w) : null);
+        const mid = (a, b) => ({ x: (wl[a].x + wl[b].x) / 2, y: (wl[a].y + wl[b].y) / 2, z: (wl[a].z + wl[b].z) / 2 });
+        const sm = mid(LM.ls, LM.rs);
+        const hm = mid(LM.lh, LM.rh);
+        M.samples.push({
+          shoulders: d(LM.ls, LM.rs),
+          hips: d(LM.lh, LM.rh),
+          torso: Math.hypot(sm.x - hm.x, sm.y - hm.y, sm.z - hm.z),
+          arm: arm(LM.ls, LM.le, LM.lw) ?? arm(LM.rs, LM.re, LM.rw),
+          legs: vis(27) > 0.6 && vis(28) > 0.6 ? (d(LM.lh, 25) + d(25, 27) + d(LM.rh, 26) + d(26, 28)) / 2 : null,
+        });
+      }
+      if (performance.now() < M.until) return;
+      this.measure = null;
+      const med = (key) => {
+        const v = M.samples.map((x) => x[key]).filter((x) => x != null).sort((a, b) => a - b);
+        return v.length ? v[Math.floor(v.length / 2)] : null;
+      };
+      if (M.samples.length < 8) {
+        this.onMeasure?.(null);
+        return;
+      }
+      this.onMeasure?.({
+        shoulders: med('shoulders'),
+        hips: med('hips'),
+        torso: med('torso'),
+        arm: med('arm'),
+        legs: med('legs'),
+        samples: M.samples.length,
+      });
     }
 
     /** PNG of the current mirror frame, garments included. */
@@ -370,7 +568,22 @@
         const dt = Math.min(100, now - (this.lastNow || now));
         if (!this.drag && now - this.lastDrag > 2500 && !reducedMotion.matches) this.yaw += dt * 0.00045;
         const body = demoBody(W, H, now / 1000, this.yaw, !reducedMotion.matches);
-        const gl = this.wear.render(body, W, H, { mannequin: true, fit: this.fit });
+        // A soft shadow on the backdrop behind the figure.
+        const sh = body.rs.x - body.ls.x;
+        const cx = (body.ls.x + body.rs.x) / 2 + W * 0.035;
+        const cy = (body.ls.y + body.lh.y) / 2 + H * 0.05;
+        const rx = Math.max(Math.abs(sh), (body.ls.y - body.lh.y) * -0.7) * 1.1;
+        const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, rx * 1.6);
+        g.addColorStop(0, 'rgba(60, 45, 30, 0.16)');
+        g.addColorStop(1, 'rgba(60, 45, 30, 0)');
+        ctx.fillStyle = g;
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.scale(1, 1.7);
+        ctx.translate(-cx, -cy);
+        ctx.fillRect(cx - rx * 1.7, cy - rx * 1.7, rx * 3.4, rx * 3.4);
+        ctx.restore();
+        const gl = this.wear.render(body, W, H, { mannequin: true, fit: this.fit, time: now });
         if (gl) ctx.drawImage(gl, 0, 0, W, H);
         this._drawHead(ctx, body);
         return;
@@ -449,6 +662,14 @@
       const P = (i) => ({ ...img(i), z: zSign * wl[i].z * this.kPx });
       const avg = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, z: (a.z + b.z) / 2 });
 
+      // Facing away? The tracker is trained mostly on people facing it and
+      // often reports a back view as a mirrored front view. With no face in
+      // sight, make sure the body's forward points away from the camera.
+      const faceVis = Math.max(vis(LM.nose), vis(LM.eyeL), vis(LM.eyeR));
+      if (faceVis < 0.35) this.faceMissing++;
+      else if (faceVis > 0.6) this.faceMissing = 0;
+      const away = this.faceMissing > 4;
+
       const raw = { ls: P(LM.ls), rs: P(LM.rs) };
       const S = Math.hypot(raw.ls.x - raw.rs.x, raw.ls.y - raw.rs.y);
       const sm = avg(raw.ls, raw.rs);
@@ -474,14 +695,34 @@
         raw.earR = P(LM.earR);
       }
 
+      if (away) {
+        // forward = (right - left) × up, in a y-up frame. Towards the camera is +z.
+        const sx = raw.rs.x - raw.ls.x;
+        const sy = -(raw.rs.y - raw.ls.y);
+        const ux = (raw.ls.x + raw.rs.x - raw.lh.x - raw.rh.x) / 2;
+        const uy = -(raw.ls.y + raw.rs.y - raw.lh.y - raw.rh.y) / 2;
+        if (sx * uy - sy * ux > 0) {
+          for (const [a, b] of [['ls', 'rs'], ['le', 're'], ['lw', 'rw'], ['lhand', 'rhand'], ['lh', 'rh'], ['earL', 'earR']]) {
+            [raw[a], raw[b]] = [raw[b], raw[a]];
+          }
+        }
+      }
+      if (away !== this.backFacing) {
+        // Left and right have swapped; don't smooth across the swap.
+        this.backFacing = away;
+        this.filters = {};
+      }
+
+      const lead = this.settings.predict ? 0.03 : 0;
       const body = {};
       for (const [name, p] of Object.entries(raw)) {
+        if (!p) continue;
         const f = (this.filters[name] ??= [
-          new OneEuro(1.5, 0.01),
-          new OneEuro(1.5, 0.01),
+          new OneEuro(1.5, 0.012),
+          new OneEuro(1.5, 0.012),
           new OneEuro(0.8, 0.005),
         ]);
-        body[name] = { x: f[0].filter(p.x, t), y: f[1].filter(p.y, t), z: f[2].filter(p.z, t) };
+        body[name] = { x: f[0].filter(p.x, t, lead), y: f[1].filter(p.y, t, lead), z: f[2].filter(p.z, t) };
       }
       body.hipsSeen = hipsSeen;
       return body;
@@ -521,6 +762,17 @@
         }
         const lms = result?.landmarks?.[0];
         const wls = result?.worldLandmarks?.[0];
+        const seg = result?.segmentationMasks?.[0];
+        if (seg) {
+          try {
+            if (lms && this.settings.outline) this._readMask(seg);
+          } catch (err) {
+            console.warn('Person mask unavailable', err);
+            this.settings.outline = false;
+          }
+          seg.close?.();
+        }
+        if (this.settings.light && this.lightTick++ % 10 === 0) this._sampleLight();
         if (lms) {
           if (!this.smooth) {
             this.smooth = lms.map((p) => ({ x: p.x, y: p.y, v: p.visibility ?? 1 }));
@@ -533,7 +785,10 @@
               s.v += ((p.visibility ?? 1) - s.v) * k;
             });
           }
-          if (wls) this.body3d = this._body3d(lms, wls, W, ox, oy, dw, dh, now / 1000);
+          if (wls) {
+            this.body3d = this._body3d(lms, wls, W, ox, oy, dw, dh, now / 1000);
+            this._sampleMeasure(lms, wls);
+          }
           this.lastSeen = now;
         } else if (now - this.lastSeen > 500) {
           this._resetTracking();
@@ -591,8 +846,8 @@
 
       const { top } = this.layers;
       if (top && shoulders) {
-        const gl = this.wear && this.body3d ? this.wear.render(this.body3d, W, H, { fit: this.fit }) : null;
-        if (gl) ctx.drawImage(gl, 0, 0, W, H);
+        const gl = this.wear && this.body3d ? this.wear.render(this.body3d, W, H, { fit: this.fit, time: now }) : null;
+        if (gl) this._drawGarment(ctx, gl, W, H, ox, oy, dw, dh);
         else drawTop(ctx, pose, top, this.fit);
       }
       this._drawHead(ctx, pose);

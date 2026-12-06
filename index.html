@@ -124,6 +124,46 @@
           <p class="upload-status" id="upload-status" role="status"></p>
         </div>
 
+        <details class="fit" id="measure-panel">
+          <summary>Your measurements and size</summary>
+          <div class="measure">
+            <p class="measure-lede">With the camera on, stand facing it with your whole upper body and hips in view, arms relaxed, then press Measure me. The tracker estimates your proportions; enter numbers from a tape measure or a 3D body scan to override them.</p>
+            <div class="measure-row">
+              <button class="btn btn-light" id="measure-btn" type="button">Measure me</button>
+              <p class="measure-status" id="measure-status" role="status">Turn on the camera to measure.</p>
+            </div>
+            <dl class="measure-grid" id="measure-grid">
+              <div><dt>Shoulders</dt><dd id="m-shoulders">—</dd></div>
+              <div><dt>Chest (est.)</dt><dd id="m-chest">—</dd></div>
+              <div><dt>Sleeve</dt><dd id="m-sleeve">—</dd></div>
+              <div><dt>Torso</dt><dd id="m-torso">—</dd></div>
+              <div><dt>Height (est.)</dt><dd id="m-height">—</dd></div>
+              <div class="measure-size"><dt>Suggested size</dt><dd id="m-size">—</dd></div>
+            </dl>
+            <div class="measure-inputs">
+              <label>Your chest, cm <input type="number" id="in-chest" inputmode="decimal" min="60" max="160" step="0.5" placeholder="e.g. 98"></label>
+              <label>Your height, cm <input type="number" id="in-height" inputmode="decimal" min="120" max="220" step="0.5" placeholder="e.g. 178"></label>
+              <label>Fit <select id="in-fit"><option value="slim">Slim</option><option value="regular" selected>Regular</option><option value="relaxed">Relaxed</option></select></label>
+            </div>
+          </div>
+        </details>
+
+        <details class="fit">
+          <summary>Tracking settings</summary>
+          <div class="fit-grid tracking-grid">
+            <label>Accuracy
+              <select id="set-model">
+                <option value="lite">Fastest</option>
+                <option value="full" selected>Balanced</option>
+                <option value="heavy">Most accurate (needs a strong GPU)</option>
+              </select>
+            </label>
+            <label class="check"><input type="checkbox" id="set-outline" checked> Keep the garment inside my outline</label>
+            <label class="check"><input type="checkbox" id="set-light" checked> Match my room’s lighting</label>
+            <label class="check"><input type="checkbox" id="set-predict" checked> Predict motion to cut lag</label>
+          </div>
+        </details>
+
         <details class="fit">
           <summary>Adjust fit</summary>
           <div class="fit-grid">

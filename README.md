@@ -34,6 +34,17 @@ Body tracking uses [MediaPipe Pose Landmarker](https://ai.google.dev/edge/mediap
 
 3D uses [three.js](https://threejs.org). Each top is rebuilt every frame from the body: a torso shell whose cross-sections follow the shoulder and hip lines (so it twists and turns with you), sleeves swept along the arms with a rounded sleeve head, and a collar (crew, polo, shirt or stand). Fabric, stripes, checks, cables, plackets, buttons, zips, pockets, crests and rib trims are painted procedurally from the catalogue entry, with a knit or weave normal map for texture. Invisible occluders for the head, neck, forearms and hands let your arms pass in front of the shirt.
 
+Tracking extras, drawn from how other try-on mirrors work (Snap's 3D garment Lenses, Zeekit/Walmart's body-segmented overlays, the MediaPipe and three.js try-on demos):
+
+- **Body outline clipping.** The tracker also returns a person segmentation mask, and the garment is clipped to your outline, softened at the edge, so it hugs your silhouette instead of floating past it.
+- **Room lighting.** The camera image is sampled every few frames for brightness and colour cast, and the 3D lights follow it, so the shirt sits in the same light as you.
+- **Motion prediction.** The One Euro filter leads by a few milliseconds along each joint's velocity, cutting visible lag when you move quickly.
+- **Back-facing fix.** When you turn your back, the tracker often keeps left and right in their front-facing places; the mirror detects this from the body's orientation and swaps them back.
+- **Accuracy setting.** Fastest, Balanced or Most accurate swaps between MediaPipe's lite, full and heavy models.
+- **Measurements.** "Measure me" collects four seconds of world landmarks and takes the median shoulder width, torso length and arm length, estimates chest and height, and suggests a size. Numbers from a tape measure or a 3D body scan override the estimate. Settings and measurements are kept in the browser's local storage only.
+
+If camera access was already allowed for the site, the mirror opens on its own; adding `#camera` to the URL does the same.
+
 The libraries and model are downloaded from `cdn.jsdelivr.net` and `storage.googleapis.com` on first use, then run in the browser. Camera frames and uploaded photos stay on the page and are never uploaded. If the tracker cannot load, the mirror still opens and centres the piece so it can be placed with the fit sliders; if 3D cannot start, tops are drawn flat instead.
 
 ## Adding a product

@@ -229,6 +229,25 @@ em { font-family: var(--serif); font-style: italic; font-weight: 400; color: var
 .fit-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; gap: 14px; align-items: end; padding-top: 14px; }
 .fit-grid label { display: grid; gap: 6px; font-size: 12.5px; color: var(--on-dark-2); }
 .fit-grid input[type='range'] { width: 100%; accent-color: var(--accent); }
+.tracking-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: center; }
+.tracking-grid select, .measure-inputs input, .measure-inputs select {
+  min-height: 40px; padding: 0 10px; border-radius: 10px; font-size: 16px;
+  background: var(--dark-2); color: var(--on-dark); border: 1px solid var(--dark-line);
+}
+.fit-grid label.check { display: flex; align-items: center; gap: 10px; font-size: 13.5px; color: var(--on-dark); }
+.check input { width: 18px; height: 18px; accent-color: var(--accent); }
+.measure { display: grid; gap: 14px; padding-top: 12px; }
+.measure-lede { font-size: 13px; line-height: 1.5; color: var(--on-dark-2); max-width: 70ch; }
+.measure-row { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.measure-status { font-size: 13px; color: var(--on-dark-2); }
+.measure-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.measure-grid div { padding: 10px 12px; background: var(--dark-2); border: 1px solid var(--dark-line); border-radius: 10px; }
+.measure-grid dt { font-size: 11.5px; color: var(--on-dark-2); }
+.measure-grid dd { margin: 2px 0 0; font-size: 18px; font-weight: 600; color: var(--on-dark); font-variant-numeric: tabular-nums; }
+.measure-size { border-color: var(--accent) !important; }
+.measure-size dd { color: var(--accent); }
+.measure-inputs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.measure-inputs label { display: grid; gap: 6px; font-size: 12.5px; color: var(--on-dark-2); }
 .fit-grid .btn { min-height: 34px; padding: 4px 12px; background: transparent; }
 
 /* ------------------------------------------------------------- piece panel */
@@ -354,6 +373,8 @@ em { font-family: var(--serif); font-style: italic; font-weight: 400; color: var
 
 @media (max-width: 720px) {
   .upload { grid-template-columns: 1fr; }
+  .tracking-grid, .measure-inputs { grid-template-columns: 1fr; }
+  .measure-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .turn-controls span { display: none; }
   .upload-actions { flex-wrap: wrap; }
   .wrap { width: calc(100% - 32px); }
