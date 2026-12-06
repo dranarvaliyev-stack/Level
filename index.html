@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Level · Live fitting room</title>
-  <meta name="description" content="Try pieces on in a live mirror. Level fits shirts, knits, jackets, eyewear and hats to you as you move, entirely on your device.">
+  <meta name="description" content="Try pieces on in a live 3D mirror. Level fits polos, shirts, knits, jackets, eyewear and hats to you as you move and turn, entirely on your device.">
   <meta name="theme-color" content="#f3efe6">
   <link rel="icon" href="assets/mark.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -41,11 +41,11 @@
     <section class="hero wrap">
       <div>
         <p class="eyebrow"><span class="rule"></span>Level / Live fitting room</p>
-        <h1>See it on. <em>Then decide.</em></h1>
+        <h1>See it on. <em>From every side.</em></h1>
       </div>
       <aside class="hero-note">
         <p class="eyebrow">01 / The mirror</p>
-        <p>Pick a piece and watch it follow your shoulders, arms and turn, in your own room and your own light.</p>
+        <p>Every top is a 3D garment fitted to your body. Turn to the side and you see the side of it; turn around and you see the back.</p>
       </aside>
     </section>
 
@@ -56,6 +56,7 @@
         <div class="mirror-head">
           <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="5" width="11" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M13 9l5-3v8l-5-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
           <span>Live mirror</span>
+          <span class="badge-3d" title="Tops are drawn as 3D garments">3D</span>
         </div>
 
         <div class="mirror-tip">
@@ -64,7 +65,7 @@
             <path d="M12 44V27c0-5 4-8 12-8s12 3 12 8v17" fill="none" stroke="currentColor" stroke-width="1.6"/>
             <path d="M6 14V8h6M42 14V8h-6M6 34v6h6M42 34v6h-6" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round"/>
           </svg>
-          <p><strong>Frame shoulders to hips.</strong> Stand back from the camera in even light with your arms in view. A close-fitting layer underneath gives the cleanest edges.</p>
+          <p><strong>Frame shoulders to hips.</strong> Stand back from the camera in even light with your arms in view, then turn slowly. A close-fitting layer underneath gives the cleanest edges.</p>
         </div>
 
         <div class="stage" id="stage" data-mode="idle">
@@ -76,6 +77,11 @@
               <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="5" width="11" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M13 9l5-3v8l-5-3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
               Turn on camera
             </button>
+            <div class="turn-controls" role="group" aria-label="Turn the mannequin">
+              <button class="btn btn-turn" id="turn-left" type="button" aria-label="Turn left">←</button>
+              <span>Drag the figure to turn it</span>
+              <button class="btn btn-turn" id="turn-right" type="button" aria-label="Turn right">→</button>
+            </div>
           </div>
           <div class="stage-live" id="stage-live" hidden>
             <button class="btn btn-light" id="capture" type="button">
@@ -92,6 +98,31 @@
           <legend>In your mirror</legend>
           <div class="layer-list" id="layer-list"></div>
         </fieldset>
+
+        <div class="upload">
+          <div class="upload-text">
+            <p class="upload-title">Try on a shirt from a photo</p>
+            <p>Use a front-on photo of a top on a plain background, such as a product shot you saved. It is fitted to the 3D cut you choose and never leaves your device.</p>
+          </div>
+          <div class="upload-actions">
+            <label class="upload-cut">Cut
+              <select id="upload-cut">
+                <option value="polo">Polo</option>
+                <option value="tee">T-shirt</option>
+                <option value="long">Long-sleeve tee</option>
+                <option value="shirt">Button shirt</option>
+                <option value="sweater">Sweater</option>
+                <option value="jacket">Jacket</option>
+              </select>
+            </label>
+            <label class="btn btn-light upload-btn">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 13V3M6 7l4-4 4 4M3 13v4h14v-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              Choose photo
+              <input type="file" id="upload-file" accept="image/*" class="visually-hidden">
+            </label>
+          </div>
+          <p class="upload-status" id="upload-status" role="status"></p>
+        </div>
 
         <details class="fit">
           <summary>Adjust fit</summary>
@@ -128,7 +159,7 @@
         </dl>
         <details class="piece-more">
           <summary>Framing and layers</summary>
-          <p>Tops follow your shoulders, elbows, wrists and hips. Eyewear and hats follow your eyes and ears, so they work from the chest up. You can wear one top, one pair of glasses and one hat together.</p>
+          <p>Tops are 3D garments that follow your shoulders, elbows, wrists and hips, including how far each is from the camera, so they turn with you. Eyewear and hats follow your eyes and ears, so they work from the chest up. You can wear one top, one pair of glasses and one hat together.</p>
         </details>
         <a class="btn btn-soft" href="#collection">Browse the collection <span aria-hidden="true">→</span></a>
         <p class="privacy">
@@ -144,7 +175,7 @@
           <p class="eyebrow">02 / The collection</p>
           <h2 id="collection-title">Everything here <em>can be tried on.</em></h2>
         </div>
-        <p class="section-lede">Tops, knits, jackets, eyewear and hats. Choose a piece and it goes straight into your mirror, layered with whatever you are already wearing there.</p>
+        <p class="section-lede">Polos, shirts, knits, jackets, eyewear and hats. Choose a piece and it goes straight into your mirror, layered with whatever you are already wearing there.</p>
       </div>
 
       <div class="toolbar">
@@ -193,8 +224,8 @@
         <li>
           <svg viewBox="0 0 64 48" aria-hidden="true"><path d="M10 14V6h8M54 14V6h-8M10 34v8h8M54 34v8h-8" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round"/><circle cx="32" cy="15" r="5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M20 44V32c0-5 5-8 12-8s12 3 12 8v12" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
           <p class="eyebrow">02</p>
-          <h3>Make room to move.</h3>
-          <p>Step back until your shoulders and hips are in frame, then turn, reach and walk as you normally would.</p>
+          <h3>Make room to turn.</h3>
+          <p>Step back until your shoulders and hips are in frame, then turn slowly to each side to see the cut from every angle.</p>
         </li>
         <li>
           <svg viewBox="0 0 64 48" aria-hidden="true"><rect x="12" y="8" width="34" height="34" rx="4" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="29" cy="21" r="5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M19 42c0-7 4-10 10-10s10 3 10 10" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="48" cy="36" r="8" fill="var(--accent)"/><path d="M44.5 36l2.6 2.6 4.6-5" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -209,12 +240,14 @@
   <footer class="site-footer">
     <div class="wrap footer-row">
       <p>Level · Live fitting room</p>
-      <p>Body tracking by MediaPipe Pose Landmarker, downloaded once and run in your browser.</p>
+      <p>Body tracking by MediaPipe Pose Landmarker and 3D by three.js, downloaded once and run in your browser.</p>
     </div>
   </footer>
 
   <script src="js/catalog.js"></script>
   <script src="js/garments.js"></script>
+  <script src="js/wear3d.js"></script>
+  <script src="js/photo.js"></script>
   <script src="js/mirror.js"></script>
   <script src="js/app.js"></script>
 </body>

@@ -9,17 +9,26 @@
   // color    : main fabric / frame colour
   // accent   : second colour for patterns, lenses, bands
   // pattern  : "stripe" | "pinstripe" | "plaid" | "cable" (tops only, optional)
+  // emblem   : thread colour of a small chest crest (tops only, optional)
 
   const CATEGORIES = [
+    { id: 'polos', label: 'Polos' },
     { id: 'tees', label: 'T-shirts' },
     { id: 'shirts', label: 'Shirts' },
     { id: 'sweaters', label: 'Sweaters' },
     { id: 'jackets', label: 'Jackets' },
     { id: 'eyewear', label: 'Eyewear' },
     { id: 'hats', label: 'Hats' },
+    { id: 'yours', label: 'Your uploads' },
   ];
 
   const PRODUCTS = [
+    // Polos
+    { id: 'heritage-polo-navy', name: 'Heritage piqué polo, navy', line: 'Level Heritage', category: 'polos', slot: 'top', kind: 'polo', color: '#1d2a44', accent: '#16213a', emblem: '#d8b25c', emblemDot: '#e4572e', price: 98, material: 'Cotton piqué', blurb: 'A classic-fit knit polo with a ribbed collar and armbands, a two-button placket and a small embroidered crest on the chest.' },
+    { id: 'heritage-polo-white', name: 'Heritage piqué polo, white', line: 'Level Heritage', category: 'polos', slot: 'top', kind: 'polo', color: '#f3f1ea', accent: '#e2ded3', emblem: '#1d2a44', emblemDot: '#e4572e', price: 98, material: 'Cotton piqué', blurb: 'The same classic-fit piqué polo in clean white, with a navy crest.' },
+    { id: 'heritage-polo-green', name: 'Heritage piqué polo, racing green', line: 'Level Heritage', category: 'polos', slot: 'top', kind: 'polo', color: '#22443a', accent: '#1a362e', emblem: '#efe4c6', emblemDot: '#d8b25c', price: 98, material: 'Cotton piqué', blurb: 'A deep green piqué polo with a cream crest and a soft ribbed collar.' },
+    { id: 'heritage-polo-stripe', name: 'Heritage stripe polo', line: 'Level Heritage', category: 'polos', slot: 'top', kind: 'polo', color: '#f1ece0', accent: '#1d2a44', pattern: 'stripe', emblem: '#b93f1b', price: 108, material: 'Cotton piqué', blurb: 'Navy stripes on ecru, knitted into the piqué, with a red crest.' },
+
     // T-shirts
     { id: 'harbour-stripe-long', name: 'Harbour stripe long-sleeve', line: 'Level Core', category: 'tees', slot: 'top', kind: 'long', color: '#f1ece0', accent: '#22344f', pattern: 'stripe', price: 48, material: 'Midweight cotton jersey', blurb: 'Navy stripes on an ecru ground, a ribbed crew neck, and sleeves that finish at the wrist.' },
     { id: 'chalk-tee', name: 'Chalk heavyweight tee', line: 'Level Core', category: 'tees', slot: 'top', kind: 'tee', color: '#ece6d8', accent: '#d8d0bd', price: 32, material: 'Heavyweight combed cotton', blurb: 'A dense, dry-handle tee with a close crew neck and a straight hem.' },

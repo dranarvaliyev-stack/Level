@@ -5,19 +5,24 @@
   //
   // Video frames are drawn to a canvas and never leave the page. Body tracking
   // uses MediaPipe Pose Landmarker, which is downloaded once and then runs
-  // locally in the browser.
+  // locally in the browser. Tops are drawn as 3D meshes (js/wear3d.js) that
+  // follow the body's depth as well as its outline, so they turn with you;
+  // if 3D can't start, the flat drawing in js/garments.js is used instead.
 
   const { POSES, posePx, drawTop, drawEyewear, drawHat, drawMannequin, fitCanvas } = Level.garments;
 
   const MP_VERSION = '0.10.14';
   const MP_BASE = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VERSION}`;
+  // The "full" model: noticeably steadier than "lite", still real-time on a laptop.
   const MODEL_URL =
-    'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task';
+    'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task';
 
-  // MediaPipe pose landmark indices.
+  // MediaPipe pose landmark indices. Left and right are the person's own.
   const LM = {
-    eyeL: 2, eyeR: 5, earL: 7, earR: 8,
-    ls: 11, rs: 12, le: 13, re: 14, lw: 15, rw: 16, lh: 23, rh: 24,
+    nose: 0, eyeL: 2, eyeR: 5, earL: 7, earR: 8,
+    ls: 11, rs: 12, le: 13, re: 14, lw: 15, rw: 16,
+    lpinky: 17, rpinky: 18, lindex: 19, rindex: 20,
+    lh: 23, rh: 24,
   };
 
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -30,12 +35,105 @@
         baseOptions: { modelAssetPath: MODEL_URL, delegate },
         runningMode: 'VIDEO',
         numPoses: 1,
+        minPoseDetectionConfidence: 0.5,
+        minPosePresenceConfidence: 0.5,
+        minTrackingConfidence: 0.5,
       });
     try {
       return await make('GPU');
     } catch {
       return make('CPU');
     }
+  }
+
+  /**
+   * One Euro filter: smooths jitter when still, follows quickly when moving.
+   * (Casiez, Roussel & Vogel, CHI 2012.)
+   */
+  class OneEuro {
+    constructor(minCutoff, beta, dCutoff = 1) {
+      this.minCutoff = minCutoff;
+      this.beta = beta;
+      this.dCutoff = dCutoff;
+      this.x = null;
+      this.dx = 0;
+      this.t = 0;
+    }
+
+    static alpha(cutoff, dt) {
+      const tau = 1 / (2 * Math.PI * cutoff);
+      return 1 / (1 + tau / dt);
+    }
+
+    filter(x, t) {
+      if (this.x === null) {
+        this.x = x;
+        this.t = t;
+        return x;
+      }
+      const dt = Math.max(1e-3, t - this.t);
+      this.t = t;
+      const dx = (x - this.x) / dt;
+      this.dx += (dx - this.dx) * OneEuro.alpha(this.dCutoff, dt);
+      const cutoff = this.minCutoff + this.beta * Math.abs(this.dx);
+      this.x += (x - this.x) * OneEuro.alpha(cutoff, dt);
+      return this.x;
+    }
+  }
+
+  // A standing figure in metres (x to the viewer's right, y up, z towards the
+  // viewer), as the mirror shows it: the figure's left is on the left.
+  const SKELETON = {
+    ls: [-0.185, 1.44, -0.01], rs: [0.185, 1.44, -0.01],
+    le: [-0.235, 1.17, -0.035], re: [0.235, 1.17, -0.035],
+    lw: [-0.25, 0.93, 0.03], rw: [0.25, 0.93, 0.03],
+    lhand: [-0.255, 0.85, 0.045], rhand: [0.255, 0.85, 0.045],
+    lh: [-0.1, 0.94, 0], rh: [0.1, 0.94, 0],
+    eyeL: [-0.032, 1.655, 0.085], eyeR: [0.032, 1.655, 0.085],
+    earL: [-0.075, 1.63, -0.005], earR: [0.075, 1.63, -0.005],
+  };
+
+  /** The idle figure, turned by `yaw` and laid out in canvas pixels. */
+  function demoBody(W, H, t, yaw, animate) {
+    const wide = W / H > 1.15;
+    const k = Math.min(H * 0.8, W / (wide ? 1.5 : 0.95));
+    const cx = wide ? W * 0.66 : W * 0.5;
+    const shoulderY = H * 0.31;
+    const pts = {};
+    for (const [name, [x, y, z]] of Object.entries(SKELETON)) pts[name] = { x, y, z };
+
+    if (animate) {
+      for (const side of ['l', 'r']) {
+        const sh = pts[`${side}s`];
+        const sign = side === 'l' ? -1 : 1;
+        const swing = Math.sin(t * 1.1 + (side === 'l' ? 0 : Math.PI)) * 0.14;
+        const spread = sign * (0.05 + 0.05 * Math.sin(t * 0.7));
+        for (const j of [`${side}e`, `${side}w`, `${side}hand`]) {
+          const p = pts[j];
+          let dy = p.y - sh.y;
+          let dz = p.z - sh.z;
+          const y1 = dy * Math.cos(swing) - dz * Math.sin(swing);
+          const z1 = dy * Math.sin(swing) + dz * Math.cos(swing);
+          dy = y1;
+          const dx = p.x - sh.x;
+          p.x = sh.x + dx * Math.cos(spread) - dy * Math.sin(spread);
+          p.y = sh.y + dx * Math.sin(spread) + dy * Math.cos(spread);
+          p.z = sh.z + z1;
+        }
+      }
+    }
+
+    const c = Math.cos(yaw);
+    const s = Math.sin(yaw);
+    const out = {};
+    for (const [name, p] of Object.entries(pts)) {
+      const x = p.x * c + p.z * s;
+      const z = -p.x * s + p.z * c;
+      out[name] = { x: cx + x * k, y: shoulderY + (1.44 - p.y) * k, z: z * k };
+    }
+    out.eyeRef = 0.064 * k;
+    out.facing = c;
+    return out;
   }
 
   class Mirror {
@@ -66,23 +164,84 @@
       this.layers = { top: null, eyewear: null, hat: null };
       this.fit = { width: 1, length: 1, lift: 0 };
 
-      this.smooth = null; // smoothed landmarks
+      this.smooth = null; // smoothed 2D landmarks (eyewear, hats, flat fallback)
+      this.body3d = null; // smoothed 3D body (3D tops)
+      this.filters = {};
+      this.zCal = 0.05; // depth sign calibration, see _body3d
+      this.kPx = 0; // pixels per metre
       this.lastVideoTime = -1;
       this.lastSeen = 0;
       this.hasBody = false;
       this.message = '';
+
+      // Idle figure: turns slowly; drag to turn it yourself.
+      this.yaw = 0.5;
+      this.lastNow = 0;
+      this.lastDrag = -1e9;
+      this.drag = null;
+      this._bindDrag(canvas.parentElement);
+
+      // 3D garments.
+      this.wear = null;
+      this.wearState = 'loading'; // loading | ready | failed
+      if (Level.Wear3D) {
+        Level.Wear3D.load()
+          .then(() => {
+            this.wear = new Level.Wear3D();
+            this.wear.setProduct(this.layers.top);
+            this.wearState = 'ready';
+          })
+          .catch((err) => {
+            console.warn('3D garments unavailable, using flat drawing', err);
+            this.wearState = 'failed';
+          });
+      } else {
+        this.wearState = 'failed';
+      }
 
       this._frame = this._frame.bind(this);
       requestAnimationFrame(this._frame);
       this._emit('Your camera is off.', 'idle');
     }
 
+    get is3d() {
+      return Boolean(this.wear);
+    }
+
     setLayers(layers) {
       this.layers = layers;
+      this.wear?.setProduct(layers.top);
     }
 
     setFit(fit) {
       this.fit = fit;
+    }
+
+    /** Turn the idle figure by an angle in radians. */
+    turn(delta) {
+      this.yaw += delta;
+      this.lastDrag = performance.now();
+    }
+
+    _bindDrag(stage) {
+      stage.addEventListener('pointerdown', (e) => {
+        if (this.mode !== 'idle' || e.button > 0 || e.target.closest('button, a, input, select, label')) return;
+        this.drag = { x: e.clientX, yaw: this.yaw, id: e.pointerId };
+        stage.setPointerCapture?.(e.pointerId);
+        stage.classList.add('is-dragging');
+      });
+      stage.addEventListener('pointermove', (e) => {
+        if (!this.drag || e.pointerId !== this.drag.id) return;
+        this.yaw = this.drag.yaw + (e.clientX - this.drag.x) * 0.012;
+        this.lastDrag = performance.now();
+      });
+      const end = (e) => {
+        if (!this.drag || e.pointerId !== this.drag.id) return;
+        this.drag = null;
+        stage.classList.remove('is-dragging');
+      };
+      stage.addEventListener('pointerup', end);
+      stage.addEventListener('pointercancel', end);
     }
 
     async start() {
@@ -119,8 +278,7 @@
         /* autoplay is allowed for muted inline video; ignore */
       }
       this.mode = 'live';
-      this.smooth = null;
-      this.hasBody = false;
+      this._resetTracking();
       this.lastVideoTime = -1;
 
       if (this.tracker) {
@@ -155,9 +313,15 @@
       this.video.srcObject = null;
       this.mode = 'idle';
       this.tracking = 'off';
-      this.smooth = null;
-      this.hasBody = false;
+      this._resetTracking();
       this._emit('Your camera is off.', 'idle');
+    }
+
+    _resetTracking() {
+      this.smooth = null;
+      this.body3d = null;
+      this.filters = {};
+      this.hasBody = false;
     }
 
     /** PNG of the current mirror frame, garments included. */
@@ -186,16 +350,32 @@
       } else {
         this._drawIdle(ctx, W, H, now);
       }
+      this.lastNow = now;
     }
 
-    _drawLayers(ctx, pose) {
-      const { top, eyewear, hat } = this.layers;
-      if (top) drawTop(ctx, pose, top, this.fit);
-      if (eyewear) drawEyewear(ctx, pose, eyewear);
+    _drawHead(ctx, pose) {
+      const { eyewear, hat } = this.layers;
+      if (eyewear && (pose.facing ?? 1) > 0.25) drawEyewear(ctx, pose, eyewear);
       if (hat) drawHat(ctx, pose, hat);
     }
 
+    _drawLayers(ctx, pose) {
+      const { top } = this.layers;
+      if (top) drawTop(ctx, pose, top, this.fit);
+      this._drawHead(ctx, pose);
+    }
+
     _drawIdle(ctx, W, H, now) {
+      if (this.wear) {
+        const dt = Math.min(100, now - (this.lastNow || now));
+        if (!this.drag && now - this.lastDrag > 2500 && !reducedMotion.matches) this.yaw += dt * 0.00045;
+        const body = demoBody(W, H, now / 1000, this.yaw, !reducedMotion.matches);
+        const gl = this.wear.render(body, W, H, { mannequin: true, fit: this.fit });
+        if (gl) ctx.drawImage(gl, 0, 0, W, H);
+        this._drawHead(ctx, body);
+        return;
+      }
+
       const wide = W / H > 1.15;
       const side = wide ? H * 1.12 : Math.min(H * 0.92, W * 1.02);
       const cx = wide ? W * 0.68 : W * 0.5;
@@ -226,6 +406,85 @@
 
       drawMannequin(ctx, pose, '#cbc2b1', H * 1.1);
       this._drawLayers(ctx, pose);
+    }
+
+    /**
+     * 3D body points in canvas pixels from one tracking result.
+     * x, y come from the image landmarks (they line up with the video); depth
+     * comes from MediaPipe's metric world landmarks, scaled to pixels.
+     */
+    _body3d(lm, wl, W, ox, oy, dw, dh, t) {
+      const vis = (i) => lm[i].visibility ?? 1;
+      if (vis(LM.ls) < 0.5 || vis(LM.rs) < 0.5) return null;
+      const img = (i) => ({ x: W - (ox + lm[i].x * dw), y: oy + lm[i].y * dh });
+      const hipsSeen = vis(LM.lh) > 0.2 || vis(LM.rh) > 0.2;
+
+      // Which way is "towards the camera" in world z? Calibrate it from the
+      // face (the nose sits in front of the ears) whenever it is clearly seen,
+      // rather than relying on a convention.
+      if (vis(LM.nose) > 0.85 && vis(LM.earL) > 0.6 && vis(LM.earR) > 0.6) {
+        const faceDepth = (wl[LM.earL].z + wl[LM.earR].z) / 2 - wl[LM.nose].z;
+        this.zCal += (faceDepth - this.zCal) * 0.05;
+      }
+      const zSign = this.zCal >= 0 ? -1 : 1;
+
+      // Pixels per metre, from the torso (shoulders when the hips are out of view).
+      const m2 = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+      let k;
+      if (hipsSeen) {
+        const si = m2(img(LM.ls), img(LM.rs));
+        const hi = m2(img(LM.lh), img(LM.rh));
+        const sw = m2(wl[LM.ls], wl[LM.rs]);
+        const hw = m2(wl[LM.lh], wl[LM.rh]);
+        k = Math.hypot(si.x - hi.x, si.y - hi.y) / Math.max(0.15, Math.hypot(sw.x - hw.x, sw.y - hw.y));
+      } else {
+        const a = img(LM.ls);
+        const b = img(LM.rs);
+        const wa = wl[LM.ls];
+        const wb = wl[LM.rs];
+        k = Math.hypot(a.x - b.x, a.y - b.y) / Math.max(0.1, Math.hypot(wa.x - wb.x, wa.y - wb.y));
+      }
+      this.kPx = this.kPx ? this.kPx + (k - this.kPx) * 0.15 : k;
+
+      const P = (i) => ({ ...img(i), z: zSign * wl[i].z * this.kPx });
+      const avg = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, z: (a.z + b.z) / 2 });
+
+      const raw = { ls: P(LM.ls), rs: P(LM.rs) };
+      const S = Math.hypot(raw.ls.x - raw.rs.x, raw.ls.y - raw.rs.y);
+      const sm = avg(raw.ls, raw.rs);
+      if (hipsSeen) {
+        raw.lh = P(LM.lh);
+        raw.rh = P(LM.rh);
+      } else {
+        for (const [h, s] of [['lh', raw.ls], ['rh', raw.rs]]) {
+          raw[h] = { x: s.x + (sm.x - s.x) * 0.42, y: s.y + S * 1.4, z: s.z };
+        }
+      }
+      for (const side of ['l', 'r']) {
+        const s = raw[`${side}s`];
+        const out = s.x < sm.x ? -1 : 1;
+        const e = vis(LM[`${side}e`]) > 0.3 ? P(LM[`${side}e`]) : { x: s.x + out * S * 0.12, y: s.y + S * 0.8, z: s.z };
+        const w = vis(LM[`${side}w`]) > 0.3 ? P(LM[`${side}w`]) : { x: e.x + out * S * 0.04, y: e.y + S * 0.75, z: e.z };
+        raw[`${side}e`] = e;
+        raw[`${side}w`] = w;
+        if (vis(LM[`${side}index`]) > 0.3) raw[`${side}hand`] = avg(P(LM[`${side}index`]), P(LM[`${side}pinky`]));
+      }
+      if (vis(LM.earL) > 0.5 && vis(LM.earR) > 0.5) {
+        raw.earL = P(LM.earL);
+        raw.earR = P(LM.earR);
+      }
+
+      const body = {};
+      for (const [name, p] of Object.entries(raw)) {
+        const f = (this.filters[name] ??= [
+          new OneEuro(1.5, 0.01),
+          new OneEuro(1.5, 0.01),
+          new OneEuro(0.8, 0.005),
+        ]);
+        body[name] = { x: f[0].filter(p.x, t), y: f[1].filter(p.y, t), z: f[2].filter(p.z, t) };
+      }
+      body.hipsSeen = hipsSeen;
+      return body;
     }
 
     _drawLive(ctx, W, H, now) {
@@ -261,6 +520,7 @@
           console.error('Tracking error', err);
         }
         const lms = result?.landmarks?.[0];
+        const wls = result?.worldLandmarks?.[0];
         if (lms) {
           if (!this.smooth) {
             this.smooth = lms.map((p) => ({ x: p.x, y: p.y, v: p.visibility ?? 1 }));
@@ -273,9 +533,10 @@
               s.v += ((p.visibility ?? 1) - s.v) * k;
             });
           }
+          if (wls) this.body3d = this._body3d(lms, wls, W, ox, oy, dw, dh, now / 1000);
           this.lastSeen = now;
         } else if (now - this.lastSeen > 500) {
-          this.smooth = null;
+          this._resetTracking();
         }
       }
 
@@ -328,13 +589,20 @@
         pose.earR = px(LM.earR);
       }
 
-      this._drawLayers(ctx, pose);
+      const { top } = this.layers;
+      if (top && shoulders) {
+        const gl = this.wear && this.body3d ? this.wear.render(this.body3d, W, H, { fit: this.fit }) : null;
+        if (gl) ctx.drawImage(gl, 0, 0, W, H);
+        else drawTop(ctx, pose, top, this.fit);
+      }
+      this._drawHead(ctx, pose);
     }
 
     _setBody(hasBody, hasHips) {
       if (this.tracking !== 'ready') return;
       if (!hasBody) this._emit('Step back until your shoulders and hips are in frame.', 'busy');
       else if (!hasHips) this._emit('Tracking your shoulders. Step back a little to bring your hips into frame.', 'ok');
+      else if (this.is3d) this._emit('Tracking in 3D. Turn side-on to see the cut from the side.', 'ok');
       else this._emit('Tracking. Turn, reach, move.', 'ok');
     }
   }

@@ -8,13 +8,14 @@
   const PAGE_SIZE = 12;
   const SLOTS = ['top', 'eyewear', 'hat'];
   const $ = (id) => document.getElementById(id);
-  const money = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
+  const currency = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
+  const money = { format: (n) => (n == null ? '—' : currency.format(n)) };
 
   const state = {
     // Which product sits in each mirror slot, and whether that layer is shown.
-    chosen: { top: 'harbour-stripe-long', eyewear: 'tortoise-square', hat: null },
+    chosen: { top: 'heritage-polo-navy', eyewear: 'tortoise-square', hat: null },
     shown: { top: true, eyewear: false, hat: false },
-    focus: 'harbour-stripe-long', // piece described in the side panel
+    focus: 'heritage-polo-navy', // piece described in the side panel
     category: 'all',
     query: '',
     sort: 'featured',
@@ -35,6 +36,8 @@
     $('camera-on').disabled = mode === 'starting';
   });
 
+  Level.mirror = mirror;
+
   function syncMirror() {
     const layers = {};
     for (const slot of SLOTS) {
@@ -47,6 +50,67 @@
   $('camera-off').addEventListener('click', () => {
     mirror.stop();
     $('camera-on').focus();
+  });
+
+  $('turn-left').addEventListener('click', () => mirror.turn(-Math.PI / 4));
+  $('turn-right').addEventListener('click', () => mirror.turn(Math.PI / 4));
+
+  /* ----------------------------------------------------- your own photo */
+
+  const uploadStatus = $('upload-status');
+  const CUT_NAMES = { polo: 'polo', tee: 'T-shirt', long: 'long-sleeve tee', shirt: 'button shirt', sweater: 'sweater', jacket: 'jacket' };
+  let uploads = 0;
+
+  $('upload-file').addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    uploadStatus.dataset.tone = 'busy';
+    uploadStatus.textContent = 'Reading your photo…';
+    try {
+      const look = await Level.photo.readGarmentPhoto(file);
+      uploads += 1;
+      const kind = $('upload-cut').value;
+      const label = file.name.replace(/\.[a-z0-9]+$/i, '').replace(/[-_]+/g, ' ').trim().slice(0, 40) || `Photo ${uploads}`;
+      const product = {
+        id: `upload-${Date.now()}`,
+        name: label,
+        line: 'Your upload',
+        category: 'yours',
+        slot: 'top',
+        kind,
+        color: look.color,
+        accent: look.accent,
+        panel: look.panel,
+        cutout: look.cutout,
+        price: null,
+        material: 'From your photo',
+        blurb: `Your photo, fitted to a 3D ${CUT_NAMES[kind]}. The front shows your photo; the sides, back and sleeves take its colour.`,
+      };
+      PRODUCTS.unshift(product);
+      state.chosen.top = product.id;
+      state.shown.top = true;
+      state.focus = product.id;
+      update();
+      uploadStatus.dataset.tone = 'ok';
+      uploadStatus.textContent = look.keyed
+        ? `“${label}” is in your mirror as a ${CUT_NAMES[kind]}. Change the cut above to try another shape.`
+        : `“${label}” is in your mirror. The background couldn’t be separated, so the whole photo is used; a plain background works best.`;
+    } catch (err) {
+      console.error(err);
+      uploadStatus.dataset.tone = 'error';
+      uploadStatus.textContent = err.message || 'That photo couldn’t be read. Try a JPEG or PNG.';
+    }
+  });
+
+  $('upload-cut').addEventListener('change', (e) => {
+    // Re-cut the uploaded piece that is in the mirror, if there is one.
+    const top = byId(state.chosen.top);
+    if (!top || top.category !== 'yours') return;
+    top.kind = e.target.value;
+    top._v = (top._v || 0) + 1;
+    top.blurb = top.blurb.replace(/3D [a-z -]+\./, `3D ${CUT_NAMES[top.kind]}.`);
+    update();
   });
 
   $('capture').addEventListener('click', async () => {
@@ -150,6 +214,7 @@
     const chips = $('chips');
     chips.replaceChildren();
     for (const c of [{ id: 'all', label: 'All pieces' }, ...CATEGORIES]) {
+      if (!counts[c.id] && c.id === 'yours' && state.category !== 'yours') continue;
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'chip';

@@ -30,6 +30,11 @@
     return `rgb(${ch((n >> 16) & 255)}, ${ch((n >> 8) & 255)}, ${ch(n & 255)})`;
   }
 
+  function luminance(hex) {
+    const n = parseInt(hex.slice(1), 16);
+    return (0.2126 * ((n >> 16) & 255) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255)) / 255;
+  }
+
   function rgba(hex, alpha) {
     const n = parseInt(hex.slice(1), 16);
     return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
@@ -187,6 +192,7 @@
   const KINDS = {
     // neck: how far the front neckline drops below the shoulder line.
     tee: { sleeve: 'short', neck: 0, hem: 1.1, bulk: 1 },
+    polo: { sleeve: 'short', neck: 0.05, hem: 1.14, bulk: 1.02, collar: true, placket: 0.3, buttons: 2 },
     long: { sleeve: 'long', neck: 0, hem: 1.1, bulk: 1, cuffs: true },
     shirt: { sleeve: 'long', neck: 0.07, hem: 1.16, bulk: 1.02, collar: true, placket: true, cuffs: true },
     sweater: { sleeve: 'long', neck: -0.01, hem: 1.08, bulk: 1.05, rib: true, cuffs: true },
@@ -335,24 +341,50 @@
     }
 
     if (cfg.placket) {
+      // placket: true runs to the hem; a number is a fraction of the way.
+      const share = cfg.placket === true ? 1 : cfg.placket;
       const off = mul(perp(norm(sub(hc, nb))), 0.04 * R);
+      const pEnd = lerp(nb, add(hc, mul(d, 0.1 * R)), share);
       ctx.strokeStyle = 'rgba(0, 0, 0, 0.2)';
       ctx.lineWidth = Math.max(1, R * 0.007);
+      ctx.beginPath();
       for (const k of [-1, 1]) {
         const p = add(nb, mul(off, k));
-        const q = add(add(hc, mul(d, 0.1 * R)), mul(off, k));
-        ctx.beginPath();
+        const q = add(pEnd, mul(off, k));
         ctx.moveTo(p.x, p.y);
         ctx.lineTo(q.x, q.y);
-        ctx.stroke();
       }
-      ctx.fillStyle = shade(product.color, -0.38);
-      for (let i = 0; i < 6; i++) {
-        const b = lerp(nb, hc, 0.1 + i * 0.165);
+      if (share < 1) {
+        const a1 = add(pEnd, mul(off, -1));
+        const a2 = add(pEnd, off);
+        ctx.moveTo(a1.x, a1.y);
+        ctx.lineTo(a2.x, a2.y);
+      }
+      ctx.stroke();
+      const n = cfg.buttons || 6;
+      ctx.fillStyle = luminance(product.color) < 0.35 ? '#ece7dc' : shade(product.color, -0.38);
+      for (let i = 0; i < n; i++) {
+        const b = share < 1 ? lerp(nb, pEnd, 0.3 + (i * 0.55) / Math.max(1, n - 1)) : lerp(nb, hc, 0.1 + i * 0.165);
         ctx.beginPath();
         ctx.arc(b.x, b.y, Math.max(1.2, R * 0.016), 0, Math.PI * 2);
         ctx.fill();
       }
+    }
+
+    if (product.emblem) {
+      // A small chest crest. The mirror shows the wearer's left on the left.
+      const c = add(M, add(mul(a, -0.21 * R), mul(d, 0.3 * R)));
+      inFrame(ctx, c, d, () => {
+        ctx.strokeStyle = product.emblem;
+        ctx.lineWidth = Math.max(1, R * 0.008);
+        ctx.beginPath();
+        ctx.roundRect(-R * 0.045, -R * 0.02, R * 0.09, R * 0.04, R * 0.02);
+        ctx.stroke();
+        ctx.fillStyle = product.emblemDot || product.emblem;
+        ctx.beginPath();
+        ctx.arc(0, 0, R * 0.009, 0, Math.PI * 2);
+        ctx.fill();
+      });
     }
 
     if (cfg.zip) {
@@ -729,6 +761,13 @@
     const side = Math.min(W, H);
     const x = (W - side) / 2;
     const y = (H - side) / 2;
+    if (product.cutout) {
+      // An uploaded photo: show the photo itself, fitted to the frame.
+      const img = product.cutout;
+      const k = Math.min((W * 0.9) / img.width, (H * 0.9) / img.height);
+      ctx.drawImage(img, (W - img.width * k) / 2, (H - img.height * k) / 2, img.width * k, img.height * k);
+      return;
+    }
     if (product.slot === 'top') {
       drawTop(ctx, posePx(POSES.flat, x, y + side * 0.03, side, side), product);
     } else if (product.slot === 'eyewear') {
