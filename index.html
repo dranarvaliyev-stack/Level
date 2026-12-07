@@ -88,7 +88,37 @@
               <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="10" cy="10" r="3.2" fill="currentColor"/></svg>
               Capture still
             </button>
+            <button class="btn btn-primary" id="scan-start" type="button">360° scan</button>
             <button class="btn btn-ghost-dark" id="camera-off" type="button">Turn off camera</button>
+          </div>
+          <div class="scan-overlay" id="scan-overlay" hidden>
+            <div class="scan-card" id="scan-intro">
+              <p class="scan-kicker">360° tracking scan · about 90 seconds</p>
+              <p class="scan-title">Stand two to three metres back, with your whole body from head to knees in view.</p>
+              <p class="scan-hint">Turn your sound on: a voice tells you each move, and beeps count you in. You’ll turn all the way round, then hold three arm poses. Tight or plain clothes give the cleanest outline.</p>
+              <label class="check"><input type="checkbox" id="scan-photos" checked> Include pictures of me in the report, so the fit can be checked by eye</label>
+              <div class="scan-actions">
+                <button class="btn btn-primary" id="scan-go" type="button">Start the scan</button>
+                <button class="btn btn-ghost-dark" id="scan-cancel" type="button">Cancel</button>
+              </div>
+            </div>
+            <div class="scan-live" id="scan-live" hidden>
+              <p class="scan-kicker" id="scan-progress"></p>
+              <p class="scan-big" id="scan-title"></p>
+              <p class="scan-hint" id="scan-hint"></p>
+              <p class="scan-count" id="scan-count"></p>
+              <button class="btn btn-ghost-dark scan-stop" id="scan-stop" type="button">Stop scan</button>
+            </div>
+            <div class="scan-card" id="scan-done" hidden>
+              <p class="scan-kicker">Scan complete</p>
+              <p class="scan-title">Two files were saved to your downloads: a report and a picture sheet.</p>
+              <p class="scan-hint" id="scan-summary"></p>
+              <div class="scan-actions">
+                <a class="btn btn-primary" id="scan-dl-sheet" download>Save picture sheet</a>
+                <a class="btn btn-light" id="scan-dl-json" download>Save report</a>
+                <button class="btn btn-ghost-dark" id="scan-close" type="button">Close</button>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -289,6 +319,7 @@
   <script src="js/wear3d.js"></script>
   <script src="js/photo.js"></script>
   <script src="js/mirror.js"></script>
+  <script src="js/scan.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

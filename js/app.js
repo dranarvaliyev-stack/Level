@@ -232,6 +232,72 @@
     setTimeout(() => { label.textContent = ' Capture still'; }, 1800);
   });
 
+  /* ------------------------------------------------------------ 360 scan */
+
+  const scanUI = {
+    overlay: $('scan-overlay'),
+    intro: $('scan-intro'),
+    live: $('scan-live'),
+    done: $('scan-done'),
+  };
+  let scan = null;
+  const scanUrls = [];
+  function showScan(part) {
+    scanUI.overlay.hidden = !part;
+    for (const k of ['intro', 'live', 'done']) scanUI[k].hidden = k !== part;
+    stage.classList.toggle('is-scanning', part === 'live');
+  }
+  $('scan-start').addEventListener('click', () => showScan('intro'));
+  $('scan-cancel').addEventListener('click', () => showScan(null));
+  $('scan-close').addEventListener('click', () => showScan(null));
+  $('scan-stop').addEventListener('click', () => scan?.cancel());
+  $('scan-go').addEventListener('click', async () => {
+    const top = byId(state.chosen.top);
+    scan = new Level.Scan(mirror, {
+      photos: $('scan-photos').checked,
+      product: top?.name,
+      onStep: ({ phase, step, index, total, count, seconds }) => {
+        if (phase === 'cancelled') return;
+        $('scan-progress').textContent = `Step ${index + 1} of ${total}`;
+        $('scan-title').textContent = step.title;
+        $('scan-hint').textContent = step.hint;
+        $('scan-count').textContent = phase === 'prep' ? String(count) : `Hold still… recording${seconds > 4 ? ' — keep turning' : ''}`;
+        scanUI.live.dataset.phase = phase;
+      },
+    });
+    showScan('live');
+    const result = await scan.run();
+    scan = null;
+    if (!result) {
+      showScan(null);
+      return;
+    }
+    while (scanUrls.length) URL.revokeObjectURL(scanUrls.pop());
+    const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+    const json = new Blob([JSON.stringify(result.report)], { type: 'application/json' });
+    const sheet = await new Promise((r) => result.sheet.toBlob(r, 'image/jpeg', 0.88));
+    const save = (id, blob, name) => {
+      const url = URL.createObjectURL(blob);
+      scanUrls.push(url);
+      const a = $(id);
+      a.href = url;
+      a.download = name;
+      return a;
+    };
+    const sheetLink = save('scan-dl-sheet', sheet, `level-scan-${stamp}.jpg`);
+    const jsonLink = save('scan-dl-json', json, `level-scan-${stamp}.json`);
+    const s = result.steps;
+    const tracked = s.filter((x) => x.trackedShare > 0.6).length;
+    const front = s.find((x) => x.id === 'front');
+    $('scan-summary').textContent =
+      `Tracked in ${tracked} of ${s.length} steps.` +
+      (front?.fit.chestRatio ? ` From the front, the garment is ${Math.round(front.fit.chestRatio * 100)}% of your width at the chest.` : '') +
+      ' Send both files to whoever is tuning the fit.';
+    showScan('done');
+    sheetLink.click();
+    setTimeout(() => jsonLink.click(), 400);
+  });
+
   const fitInputs = { width: $('fit-width'), length: $('fit-length'), lift: $('fit-lift') };
   function syncFit() {
     mirror.setFit({

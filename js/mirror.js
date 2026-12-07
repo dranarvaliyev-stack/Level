@@ -453,7 +453,7 @@
         img.data[i * 4 + 3] = Math.min(255, Math.max(0, (values[i] - 0.15) * 1.6 * 255));
       }
       ctx.putImageData(img, 0, 0);
-      this.mask = { w: mw, h: mh, values, canvas: c };
+      this.mask = { w: mw, h: mh, values, raw: grid, canvas: c };
     }
 
     /** Draw the 3D garment, clipped to the (grown) person outline if there is one. */
@@ -737,6 +737,7 @@
       const dh = vh * scale;
       const ox = (W - dw) / 2;
       const oy = (H - dh) / 2;
+      this.view = { W, H, ox, oy, dw, dh };
 
       // Mirrored, cover-fitted video.
       ctx.save();
@@ -793,11 +794,13 @@
         } else if (now - this.lastSeen > 500) {
           this._resetTracking();
         }
+        this.onTrack?.(lms || null, wls || null, now);
       }
 
       const lm = this.smooth;
       if (!lm) {
         this._setBody(false, false);
+        this.onAfterFrame?.(null, now);
         return;
       }
 
@@ -845,12 +848,15 @@
       }
 
       const { top } = this.layers;
+      let gl = null;
       if (top && shoulders) {
-        const gl = this.wear && this.body3d ? this.wear.render(this.body3d, W, H, { fit: this.fit, time: now }) : null;
+        gl = this.wear && this.body3d ? this.wear.render(this.body3d, W, H, { fit: this.fit, time: now }) : null;
         if (gl) this._drawGarment(ctx, gl, W, H, ox, oy, dw, dh);
         else drawTop(ctx, pose, top, this.fit);
       }
       this._drawHead(ctx, pose);
+      // The WebGL canvas is only readable until this frame is shown.
+      this.onAfterFrame?.(gl, now);
     }
 
     _setBody(hasBody, hasHips) {

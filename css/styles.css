@@ -165,6 +165,22 @@ em { font-family: var(--serif); font-style: italic; font-weight: 400; color: var
 .stage-idle[hidden], .stage-live[hidden] { display: none; }
 .stage-name { font: 400 clamp(2rem, 3.6vw, 3.2rem)/1 var(--serif); letter-spacing: -0.02em; text-wrap: balance; }
 
+.scan-overlay { position: absolute; inset: 0; z-index: 3; display: grid; place-items: center; padding: 16px; background: rgba(8, 14, 12, 0.55); }
+.scan-overlay[hidden], .scan-overlay [hidden] { display: none; }
+.stage.is-scanning .scan-overlay { place-items: start center; background: none; padding-top: 12px; }
+.stage.is-scanning .stage-live { display: none; }
+.scan-card, .scan-live { max-width: 640px; display: grid; gap: 12px; padding: 22px 24px; border-radius: 18px; background: rgba(15, 24, 21, 0.92); color: var(--on-dark); border: 1px solid var(--dark-line); }
+.scan-live { text-align: center; justify-items: center; gap: 4px; padding: 12px 20px 14px; background: rgba(15, 24, 21, 0.62); }
+.scan-kicker { font-size: 12.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); font-weight: 600; }
+.scan-title { font-size: 19px; line-height: 1.35; font-weight: 600; }
+.scan-big { font-size: clamp(26px, 4.6vw, 54px); line-height: 1.05; font-weight: 700; letter-spacing: -0.01em; }
+.scan-hint { font-size: 14px; line-height: 1.5; color: var(--on-dark-2); }
+.scan-live .scan-hint { font-size: clamp(15px, 2vw, 22px); }
+.scan-count { font-size: clamp(30px, 6vw, 72px); font-weight: 700; font-variant-numeric: tabular-nums; color: var(--on-dark); min-height: 1.1em; line-height: 1.1; }
+.scan-live[data-phase='record'] .scan-count { font-size: clamp(18px, 2.6vw, 28px); color: #6fd19a; }
+.scan-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.scan-card label.check { display: flex; gap: 10px; align-items: flex-start; font-size: 13.5px; }
+.scan-stop { margin-top: 6px; min-height: 36px; }
 .stage-live { position: absolute; left: 14px; right: 14px; bottom: 14px; display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; }
 
 .mirror-status {
