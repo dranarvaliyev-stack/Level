@@ -144,6 +144,25 @@
       const thin = Math.max(1, R * 0.012);
       for (let y = -ext + period * 0.68; y < ext; y += period) ctx.fillRect(-ext, y, ext * 2, thin);
       for (let x = -ext + period * 0.68; x < ext; x += period) ctx.fillRect(x, -ext, thin, ext * 2);
+    } else if (pattern === 'gingham') {
+      const period = R * 0.1;
+      ctx.fillStyle = rgba(accent, 0.5);
+      for (let y = -ext; y < ext; y += period) ctx.fillRect(-ext, y, ext * 2, period / 2);
+      for (let x = -ext; x < ext; x += period) ctx.fillRect(x, -ext, period / 2, ext * 2);
+    } else if (pattern === 'hoop') {
+      ctx.fillStyle = accent;
+      const period = R * 0.34;
+      for (let y = -ext; y < ext; y += period) ctx.fillRect(-ext, y, ext * 2, period / 2);
+    } else if (pattern === 'chambray') {
+      ctx.strokeStyle = rgba(accent, 0.22);
+      ctx.lineWidth = Math.max(1, R * 0.006);
+      const period = R * 0.018;
+      for (let x = -ext * 2; x < ext; x += period) {
+        ctx.beginPath();
+        ctx.moveTo(x, -ext);
+        ctx.lineTo(x + ext * 2, ext);
+        ctx.stroke();
+      }
     } else if (pattern === 'cable') {
       ctx.strokeStyle = 'rgba(60, 45, 20, 0.16)';
       ctx.lineWidth = Math.max(1, R * 0.012);
@@ -194,6 +213,7 @@
     tee: { sleeve: 'short', neck: 0, hem: 1.1, bulk: 1 },
     polo: { sleeve: 'short', neck: 0.05, hem: 1.14, bulk: 1.02, collar: true, placket: 0.3, buttons: 2 },
     long: { sleeve: 'long', neck: 0, hem: 1.1, bulk: 1, cuffs: true },
+    rugby: { sleeve: 'long', neck: 0.05, hem: 1.14, bulk: 1.06, collar: true, placket: 0.3, buttons: 3, cuffs: true },
     shirt: { sleeve: 'long', neck: 0.07, hem: 1.16, bulk: 1.02, collar: true, placket: true, cuffs: true },
     sweater: { sleeve: 'long', neck: -0.01, hem: 1.08, bulk: 1.05, rib: true, cuffs: true },
     quarterzip: { sleeve: 'long', neck: 0.04, hem: 1.08, bulk: 1.05, rib: true, cuffs: true, zip: 0.36, stand: true },

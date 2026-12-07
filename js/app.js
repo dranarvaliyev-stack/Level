@@ -5,7 +5,7 @@
   const { renderProduct } = Level.garments;
   const { Mirror } = Level;
 
-  const PAGE_SIZE = 12;
+  const PAGE_SIZE = 16;
   const SLOTS = ['top', 'eyewear', 'hat'];
   const $ = (id) => document.getElementById(id);
   const currency = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
@@ -20,6 +20,7 @@
     query: '',
     sort: 'featured',
     limit: PAGE_SIZE,
+    size: null,
   };
 
   /* ----------------------------------------------------------------- mirror */
@@ -34,6 +35,9 @@
     $('stage-idle').hidden = mode === 'live';
     $('stage-live').hidden = mode !== 'live';
     $('camera-on').disabled = mode === 'starting';
+  });
+  $('piece-camera').addEventListener('click', () => {
+    if (mirror.mode === 'idle') mirror.start();
   });
 
   Level.mirror = mirror;
@@ -125,6 +129,12 @@
     const size = chest ? SIZES.find(([, max]) => chest < max)[0] : null;
     const fitStyle = inFit.value;
     $('m-size').textContent = size ? `${size}${fitStyle === 'slim' && size !== 'XS' ? ' (slim)' : fitStyle === 'relaxed' ? ' (relaxed)' : ''}` : '—';
+    if (size && size !== recommended) {
+      recommended = size;
+      state.size = size;
+      const focus = byId(state.focus);
+      if (focus) renderSizes(focus);
+    }
     fitInputs.width.value = FIT_WIDTH[fitStyle];
     syncFit();
   }
@@ -162,7 +172,7 @@
   /* ----------------------------------------------------- your own photo */
 
   const uploadStatus = $('upload-status');
-  const CUT_NAMES = { polo: 'polo', tee: 'T-shirt', long: 'long-sleeve tee', shirt: 'button shirt', sweater: 'sweater', jacket: 'jacket' };
+  const CUT_NAMES = { rugby: 'rugby shirt', polo: 'polo', tee: 'T-shirt', long: 'long-sleeve tee', shirt: 'button shirt', sweater: 'sweater', jacket: 'jacket' };
   let uploads = 0;
 
   $('upload-file').addEventListener('change', async (e) => {
@@ -314,7 +324,50 @@
     syncFit();
   });
 
+  /* -------------------------------------------------------------- tabs */
+
+  const tabs = [...document.querySelectorAll('.tab')];
+  function selectTab(tab) {
+    for (const t of tabs) {
+      const on = t === tab;
+      t.setAttribute('aria-selected', String(on));
+      t.tabIndex = on ? 0 : -1;
+      $(t.getAttribute('aria-controls')).hidden = !on;
+    }
+  }
+  tabs.forEach((tab, i) => {
+    tab.tabIndex = i ? -1 : 0;
+    tab.addEventListener('click', () => selectTab(tab));
+    tab.addEventListener('keydown', (e) => {
+      const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+      if (!d) return;
+      const next = tabs[(i + d + tabs.length) % tabs.length];
+      selectTab(next);
+      next.focus();
+    });
+  });
+
   /* ------------------------------------------------------- layers and piece */
+
+  const { familyOf } = Level.catalog;
+  const shots = Level.shots;
+  const CUT_LABELS = {
+    polo: 'Polo', rugby: 'Rugby shirt', tee: 'T-shirt', long: 'Long-sleeve tee', shirt: 'Button shirt',
+    sweater: 'Crew sweater', quarterzip: 'Quarter-zip', jacket: 'Jacket',
+    square: 'Square frame', round: 'Round frame', aviator: 'Aviator', beanie: 'Beanie', cap: 'Cap', bucket: 'Bucket hat',
+  };
+  const SIZE_LIST = ['XS', 'S', 'M', 'L', 'XL', 'XXL'];
+
+  function wear(product, on = true) {
+    if (on) {
+      state.chosen[product.slot] = product.id;
+      state.shown[product.slot] = true;
+      state.focus = product.id;
+    } else {
+      state.shown[product.slot] = false;
+    }
+    update();
+  }
 
   function renderLayers() {
     const list = $('layer-list');
@@ -337,7 +390,97 @@
       kind.textContent = SLOT_LABELS[slot];
       text.append(kind, product ? product.name : `No ${SLOT_LABELS[slot].toLowerCase()} chosen`);
       label.append(box, text);
+      if (product) {
+        const sw = document.createElement('span');
+        sw.className = 'layer-swatch';
+        sw.style.background = swatchFill(product);
+        label.append(sw);
+      }
       list.append(label);
+    }
+  }
+
+  function swatchFill(p) {
+    if (p.pattern === 'stripe' || p.pattern === 'hoop') return `repeating-linear-gradient(0deg, ${p.color} 0 4px, ${p.accent} 4px 7px)`;
+    if (p.pattern === 'pinstripe') return `repeating-linear-gradient(90deg, ${p.color} 0 4px, ${p.accent} 4px 5px)`;
+    if (p.pattern === 'gingham' || p.pattern === 'plaid') {
+      return `repeating-linear-gradient(0deg, ${p.accent}88 0 3px, transparent 3px 6px), repeating-linear-gradient(90deg, ${p.accent}88 0 3px, ${p.color} 3px 6px)`;
+    }
+    if (p.trim) return `conic-gradient(from 200deg, ${p.trim} 0 25%, ${p.color} 25%)`;
+    return p.color;
+  }
+
+  // Image for an <img>, from the 3D renderer; falls back to the flat drawing.
+  function setRender(img, product, view, urgent, onDone) {
+    img.dataset.want = `${product.id}|${product._v || 0}|${view}`;
+    if (product.slot !== 'top' || !shots) return onDone?.(false);
+    shots.shot(product, view, urgent).then((url) => {
+      if (img.dataset.want !== `${product.id}|${product._v || 0}|${view}`) return;
+      if (url) {
+        img.src = url;
+        img.classList.add('is-on');
+      }
+      onDone?.(Boolean(url));
+    });
+  }
+
+  let galleryView = 'front';
+  const VIEW_NAMES = { front: 'Front', turn: 'Three-quarter', side: 'Side', back: 'Back' };
+
+  function renderGallery(product) {
+    const main = $('gallery-main');
+    const box = main.parentElement;
+    const thumbs = $('gallery-thumbs');
+    thumbs.replaceChildren();
+    box.classList.remove('has-render');
+    main.removeAttribute('src');
+    main.alt = `${product.name}, ${VIEW_NAMES[galleryView].toLowerCase()} view`;
+    renderProduct($('piece-canvas'), product);
+    if (product.slot !== 'top' || product.category === 'yours') {
+      thumbs.hidden = true;
+      return;
+    }
+    thumbs.hidden = false;
+    setRender(main, product, galleryView, true, (ok) => box.classList.toggle('has-render', ok));
+    for (const view of ['front', 'turn', 'side', 'back']) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.setAttribute('aria-pressed', String(view === galleryView));
+      b.setAttribute('aria-label', `${VIEW_NAMES[view]} view`);
+      const im = document.createElement('img');
+      im.alt = '';
+      b.append(im);
+      setRender(im, product, view, false);
+      b.addEventListener('click', () => {
+        galleryView = view;
+        renderGallery(product);
+      });
+      thumbs.append(b);
+    }
+  }
+
+  let recommended = null;
+  function renderSizes(product) {
+    const wrap = $('sizes');
+    wrap.replaceChildren();
+    const apparel = product.slot === 'top';
+    $('size-option').hidden = !apparel;
+    if (!apparel) return;
+    if (!state.size) state.size = recommended || 'M';
+    $('size-note').textContent = recommended ? `· We suggest ${recommended} from your measurements` : '· Measure yourself in the mirror for a suggestion';
+    for (const size of SIZE_LIST) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'size';
+      if (size === recommended) b.classList.add('is-rec');
+      b.setAttribute('role', 'radio');
+      b.setAttribute('aria-checked', String(size === state.size));
+      b.textContent = size;
+      b.addEventListener('click', () => {
+        state.size = size;
+        renderSizes(product);
+      });
+      wrap.append(b);
     }
   }
 
@@ -345,35 +488,176 @@
     const product = byId(state.focus);
     if (!product) return;
     const worn = state.chosen[product.slot] === product.id && state.shown[product.slot];
-    $('piece-slot').textContent = worn ? 'In the mirror' : 'Chosen, not shown';
-    $('piece-name').textContent = product.name;
+    $('piece-line').textContent = product.line;
+    $('piece-name').textContent = product.style || product.name;
+    $('piece-price').textContent = money.format(product.price);
+    const tag = $('piece-tag');
+    tag.hidden = !product.tag;
+    tag.textContent = product.tag || '';
+    $('piece-color').textContent = product.colorName || '';
     $('piece-blurb').textContent = product.blurb;
     $('piece-material').textContent = product.material;
-    $('piece-line').textContent = product.line;
-    $('piece-price').textContent = money.format(product.price);
-    renderProduct($('piece-canvas'), product);
+    $('piece-cut').textContent = CUT_LABELS[product.kind] || product.kind;
+    $('piece-line-2').textContent = product.line;
+
+    const wearBtn = $('piece-wear');
+    wearBtn.textContent = worn ? 'In your mirror ✓' : 'Try it on';
+    wearBtn.setAttribute('aria-pressed', String(worn));
+    wearBtn.onclick = () => wear(product, !worn);
+    $('piece-slot').textContent = worn
+      ? `Showing in the mirror as your ${SLOT_LABELS[product.slot].toLowerCase()}. Press again to take it off.`
+      : `Not in the mirror yet. It will replace your current ${SLOT_LABELS[product.slot].toLowerCase()}.`;
+
+    // Colour swatches
+    const sw = $('swatches');
+    sw.replaceChildren();
+    for (const v of familyOf(product)) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'swatch';
+      b.style.background = swatchFill(v);
+      b.setAttribute('role', 'radio');
+      b.setAttribute('aria-checked', String(v.id === product.id));
+      b.setAttribute('aria-label', v.colorName || v.name);
+      b.title = v.colorName || v.name;
+      b.addEventListener('click', () => {
+        // Switching colour swaps what is worn when this style is in the mirror.
+        if (worn) wear(v);
+        else {
+          state.focus = v.id;
+          update();
+        }
+      });
+      sw.append(b);
+    }
+
+    renderSizes(product);
+    renderGallery(product);
+    renderComplete(product);
 
     const top = state.shown.top && state.chosen.top ? byId(state.chosen.top) : null;
     const first = top || SLOTS.map((s) => (state.shown[s] && state.chosen[s] ? byId(state.chosen[s]) : null)).find(Boolean);
-    $('stage-name').textContent = first ? first.name : 'Nothing selected yet';
+    $('stage-name').textContent = first ? first.name : 'nothing yet';
+  }
+
+  // Two pairs of glasses and two hats that suit the piece's colour.
+  function renderComplete(product) {
+    const list = $('complete-list');
+    list.replaceChildren();
+    const pick = (slot) => {
+      const options = PRODUCTS.filter((p) => p.slot === slot);
+      const seed = [...product.id].reduce((a, c) => a + c.charCodeAt(0), 0);
+      const first = seed % options.length;
+      return [options[first], options[(first + 1 + (seed % (options.length - 1))) % options.length]];
+    };
+    const picks = product.slot === 'top' ? [...pick('eyewear').slice(0, 2), ...pick('hat').slice(0, 2)] : PRODUCTS.filter((p) => p.slot === 'top' && p.tag).slice(0, 4);
+    for (const p of picks) {
+      const on = state.chosen[p.slot] === p.id && state.shown[p.slot];
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'mini';
+      b.setAttribute('aria-pressed', String(on));
+      const c = document.createElement('canvas');
+      c.setAttribute('aria-hidden', 'true');
+      const t = document.createElement('span');
+      const small = document.createElement('small');
+      small.textContent = on ? 'In your mirror' : `${money.format(p.price)} · Try on`;
+      t.append(p.style || p.name, small);
+      b.append(c, t);
+      b.addEventListener('click', () => {
+        if (on) {
+          state.shown[p.slot] = false;
+          update();
+        } else {
+          state.chosen[p.slot] = p.id;
+          state.shown[p.slot] = true;
+          update();
+        }
+      });
+      list.append(b);
+      requestAnimationFrame(() => renderProduct(c, p));
+    }
   }
 
   function wornProducts() {
     return SLOTS.filter((s) => state.shown[s] && state.chosen[s]).map((s) => byId(state.chosen[s]));
   }
 
+  /* -------------------------------------------------------- category tiles */
+
+  const TILES = [
+    { category: 'polos', title: 'Polos & rugby', hero: 'rugby-navy-green', bg: '#dfe3dc' },
+    { category: 'shirts', title: 'Shirting', hero: 'gingham-blue', bg: '#e1e6ee' },
+    { category: 'sweaters', title: 'Knitwear', hero: 'cricket-cable', bg: '#ece4d4' },
+    { category: 'jackets', title: 'Outerwear', hero: 'stone-harrington', bg: '#e6e0d6' },
+  ];
+  function renderTiles() {
+    const row = $('tile-row');
+    row.replaceChildren();
+    for (const t of TILES) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'tile';
+      b.style.background = `radial-gradient(90% 70% at 50% 35%, #faf7f1, ${t.bg})`;
+      const img = document.createElement('img');
+      img.alt = '';
+      const title = document.createElement('b');
+      title.textContent = t.title;
+      const n = PRODUCTS.filter((p) => p.category === t.category).length;
+      const small = document.createElement('small');
+      small.textContent = `${n} pieces`;
+      b.append(img, title, small);
+      b.addEventListener('click', () => {
+        state.category = t.category;
+        state.limit = PAGE_SIZE;
+        renderCollection();
+        $('collection').scrollIntoView({ behavior: 'smooth' });
+      });
+      row.append(b);
+      const hero = byId(t.hero);
+      if (hero) lazy(b, () => setRender(img, hero, 'turn', false));
+    }
+  }
+
   /* ------------------------------------------------------------- collection */
+
+  // Start work for an element only once it is near the screen.
+  const io = 'IntersectionObserver' in window
+    ? new IntersectionObserver((entries) => {
+      for (const e of entries) {
+        if (!e.isIntersecting) continue;
+        io.unobserve(e.target);
+        e.target._onView?.();
+      }
+    }, { rootMargin: '400px 0px' })
+    : null;
+  function lazy(el, fn) {
+    if (!io) return fn();
+    el._onView = fn;
+    io.observe(el);
+  }
+
+  const styleKey = (p) => p.family || p.id;
 
   function matches() {
     const q = state.query.trim().toLowerCase();
-    let list = PRODUCTS.filter((p) => {
+    const hit = (p) => {
       if (!q) return true;
       const cat = CATEGORIES.find((c) => c.id === p.category).label;
-      return `${p.name} ${p.line} ${p.material} ${cat}`.toLowerCase().includes(q);
-    });
+      return `${p.name} ${p.colorName || ''} ${p.line} ${p.material} ${cat} ${p.pattern || ''}`.toLowerCase().includes(q);
+    };
+    // One card per style; a search picks the colour that matched.
+    const seen = new Map();
+    for (const p of PRODUCTS) {
+      if (!hit(p)) continue;
+      const key = styleKey(p);
+      if (!seen.has(key)) seen.set(key, p);
+    }
+    let list = [...seen.values()];
     const counts = { all: list.length };
     for (const c of CATEGORIES) counts[c.id] = list.filter((p) => p.category === c.id).length;
     if (state.category !== 'all') list = list.filter((p) => p.category === state.category);
+    if (state.sort === 'new') list = [...list].sort((a, b) => (familyOf(b).some((x) => x.tag === 'New') ? 1 : 0) - (familyOf(a).some((x) => x.tag === 'New') ? 1 : 0));
     if (state.sort === 'name') list = [...list].sort((a, b) => a.name.localeCompare(b.name));
     if (state.sort === 'price-asc') list = [...list].sort((a, b) => a.price - b.price);
     if (state.sort === 'price-desc') list = [...list].sort((a, b) => b.price - a.price);
@@ -383,7 +667,7 @@
   function renderChips(counts) {
     const chips = $('chips');
     chips.replaceChildren();
-    for (const c of [{ id: 'all', label: 'All pieces' }, ...CATEGORIES]) {
+    for (const c of [{ id: 'all', label: 'All' }, ...CATEGORIES]) {
       if (!counts[c.id] && c.id === 'yours' && state.category !== 'yours') continue;
       const btn = document.createElement('button');
       btn.type = 'button';
@@ -402,55 +686,114 @@
     }
   }
 
-  function card(product) {
-    const worn = state.chosen[product.slot] === product.id && state.shown[product.slot];
+  function card(initial) {
+    // If a colour of this style is worn or in focus, show that one.
+    const family = familyOf(initial);
+    let product = family.find((p) => state.chosen[p.slot] === p.id && state.shown[p.slot]) || family.find((p) => p.id === state.focus) || initial;
     const li = document.createElement('li');
     li.className = 'card';
-    if (worn) li.classList.add('is-worn');
 
     const figure = document.createElement('div');
     figure.className = 'card-figure';
     const canvas = document.createElement('canvas');
     canvas.setAttribute('aria-hidden', 'true');
-    figure.append(canvas);
+    const front = document.createElement('img');
+    front.className = 'view-front';
+    front.alt = '';
+    const turn = document.createElement('img');
+    turn.className = 'view-turn';
+    turn.alt = '';
+    const tag = document.createElement('span');
+    tag.className = 'card-tag';
+    const tryBtn = document.createElement('button');
+    tryBtn.type = 'button';
+    tryBtn.className = 'btn btn-ink btn-sm card-try';
+    figure.append(canvas, front, turn, tag, tryBtn);
 
     const line = document.createElement('p');
     line.className = 'card-line';
-    line.textContent = product.line;
     const name = document.createElement('h3');
-    name.textContent = product.name;
-    const meta = document.createElement('p');
-    meta.className = 'card-meta';
-    meta.textContent = product.material;
-
-    const foot = document.createElement('div');
-    foot.className = 'card-foot';
+    const sub = document.createElement('p');
+    sub.className = 'card-sub';
+    const colour = document.createElement('span');
     const price = document.createElement('span');
     price.className = 'card-price';
-    price.textContent = money.format(product.price);
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = worn ? 'btn btn-worn' : 'btn btn-soft';
-    btn.textContent = worn ? 'In your mirror ✓' : 'Try in mirror';
-    btn.setAttribute('aria-pressed', String(worn));
-    btn.setAttribute('aria-label', worn ? `${product.name}, in your mirror. Remove` : `Try ${product.name} in the mirror`);
-    btn.dataset.id = product.id;
-    btn.addEventListener('click', () => {
-      if (worn) {
-        state.shown[product.slot] = false;
-      } else {
-        state.chosen[product.slot] = product.id;
-        state.shown[product.slot] = true;
-        state.focus = product.id;
-      }
-      update();
-      // Rendering rebuilds the grid; keep keyboard focus on the same card.
-      document.querySelector(`.card button[data-id="${product.id}"]`)?.focus();
-    });
-    foot.append(price, btn);
+    sub.append(colour, price);
+    const dots = document.createElement('div');
+    dots.className = 'card-dots';
 
-    li.append(figure, line, name, meta, foot);
-    return { li, canvas };
+    function paint(loadImages) {
+      const worn = state.chosen[product.slot] === product.id && state.shown[product.slot];
+      li.classList.toggle('is-worn', worn);
+      line.textContent = product.line;
+      name.textContent = product.style || product.name;
+      colour.textContent = product.colorName || product.material;
+      price.textContent = money.format(product.price);
+      const label = worn ? 'In your mirror' : product.tag;
+      tag.hidden = !label;
+      tag.textContent = label || '';
+      tag.classList.toggle('is-worn', worn);
+      tryBtn.textContent = worn ? 'In your mirror ✓' : 'Try it on';
+      tryBtn.title = worn ? 'Take it off' : '';
+      tryBtn.setAttribute('aria-label', worn ? `${product.name}, in your mirror. Take it off` : `Try ${product.name} on in the mirror`);
+      tryBtn.dataset.id = product.id;
+      tryBtn.onclick = (e) => {
+        e.stopPropagation();
+        wear(product, !worn);
+        document.querySelector(`.card-try[data-id="${product.id}"]`)?.focus();
+      };
+      figure.onclick = () => {
+        state.focus = product.id;
+        update();
+        $('studio').scrollIntoView({ behavior: 'smooth' });
+      };
+      for (const d of dots.querySelectorAll('button')) d.setAttribute('aria-current', String(d.dataset.id === product.id));
+      if (loadImages) loadImgs();
+    }
+
+    function loadImgs() {
+      front.classList.remove('is-on');
+      turn.classList.remove('is-on');
+      figure.classList.remove('has-render');
+      renderProduct(canvas, product);
+      if (product.slot !== 'top' || product.category === 'yours') return;
+      setRender(front, product, 'front', false, (ok) => {
+        if (!ok) return;
+        figure.classList.add('has-render');
+        setRender(turn, product, 'turn', false, (ok2) => {
+          front.classList.toggle('has-alt', ok2);
+          turn.classList.remove('is-on');
+        });
+      });
+    }
+
+    if (family.length > 1) {
+      for (const v of family.slice(0, 6)) {
+        const d = document.createElement('button');
+        d.type = 'button';
+        d.style.background = swatchFill(v);
+        d.dataset.id = v.id;
+        d.setAttribute('aria-label', `${v.colorName || v.name}`);
+        d.title = v.colorName || v.name;
+        d.addEventListener('click', () => {
+          product = v;
+          paint(true);
+        });
+        dots.append(d);
+      }
+      if (family.length > 6) {
+        const more = document.createElement('small');
+        more.textContent = `+${family.length - 6}`;
+        dots.append(more);
+      }
+    }
+
+    li.append(figure, line, name, sub, dots);
+    paint(false);
+    // The flat drawing shows at once; the 3D render replaces it near the screen.
+    requestAnimationFrame(() => renderProduct(canvas, product));
+    lazy(li, () => loadImgs());
+    return li;
   }
 
   function renderCollection() {
@@ -459,17 +802,10 @@
 
     const visible = list.slice(0, state.limit);
     const grid = $('grid');
-    grid.replaceChildren();
-    const drawings = [];
-    for (const product of visible) {
-      const { li, canvas } = card(product);
-      grid.append(li);
-      drawings.push([canvas, product]);
-    }
-    for (const [canvas, product] of drawings) renderProduct(canvas, product);
+    grid.replaceChildren(...visible.map(card));
 
-    $('result-count').textContent =
-      `${list.length} ${list.length === 1 ? 'piece' : 'pieces'} · ${visible.length} shown`;
+    const total = list.reduce((n, p) => n + familyOf(p).length, 0);
+    $('result-count').textContent = `${list.length} ${list.length === 1 ? 'style' : 'styles'} · ${total} pieces`;
     $('empty').hidden = list.length > 0;
     const more = $('show-more');
     const rest = list.length - visible.length;
@@ -515,14 +851,14 @@
   update();
   syncFit();
   renderMeasure();
+  renderTiles();
 
   // Thumbnails are canvases sized from CSS, so redraw when the layout changes.
   let resizeTimer;
   window.addEventListener('resize', () => {
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(() => {
-      renderPiece();
-      renderCollection();
+      renderProduct($('piece-canvas'), byId(state.focus));
     }, 150);
   });
   document.fonts?.ready.then(() => renderPiece());

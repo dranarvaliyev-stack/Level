@@ -22,6 +22,8 @@ To publish, host the folder on any static host with HTTPS (GitHub Pages, Netlify
 | `js/catalog.js` | The product list. Edit this to change the collection |
 | `js/garments.js` | Draws every piece flat on a canvas: thumbnails, eyewear, hats, and the 2D fallback for tops |
 | `js/wear3d.js` | The 3D garments: builds each top as a mesh (torso, sleeves, collar) from the tracked body every frame, with procedural fabric |
+| `js/shots.js` | Product photography: renders each top with the 3D engine from the front, three-quarter, side and back, for the cards and the product panel |
+| `js/scan.js` | The guided 360° tracking scan and its report |
 | `js/photo.js` | Turns an uploaded garment photo into a texture: keys out the background and crops the torso |
 | `js/mirror.js` | Camera, body tracking, smoothing, the idle 3D mannequin, and the live overlay |
 | `js/app.js` | Search, filters, layer toggles and the rest of the UI |
@@ -58,9 +60,12 @@ Add an entry to `PRODUCTS` in `js/catalog.js`:
 ```
 
 - `slot` is `top`, `eyewear` or `hat`. One piece per slot can be worn at a time.
-- `kind` picks the cut: `tee`, `polo`, `long`, `shirt`, `sweater`, `quarterzip`, `jacket`; `square`, `round`, `aviator`; `beanie`, `cap`, `bucket`.
-- `pattern` (tops only) is `stripe`, `pinstripe`, `plaid` or `cable`, drawn in `accent`.
+- `kind` picks the cut: `tee`, `polo`, `rugby`, `long`, `shirt`, `sweater`, `quarterzip`, `jacket`; `square`, `round`, `aviator`; `beanie`, `cap`, `bucket`.
+- `pattern` (tops only) is `stripe`, `pinstripe`, `plaid`, `cable`, `gingham`, `hoop` (rugby hoops) or `chambray`, drawn in `accent`.
 - `emblem` (tops only) is the thread colour of a small embroidered chest crest; `emblemDot` colours its centre.
+- `trim` colours the collar, cuffs and hem rib (for example a rugby shirt's white collar); `tipping` adds two fine stripes to them.
+- `family` groups the colours of one style, and `colorName` names each one: the collection shows one card per style with colour dots, and the product panel shows swatches.
+- `tag` puts a short label such as "New" on the card.
 
 ## Limits
 

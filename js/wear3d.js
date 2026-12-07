@@ -98,6 +98,7 @@
     tee: { sleeve: 'short', sleeveLen: 0.52, hem: 0.12, bulk: 1, neck: 'crew', dip: 0.09, cuff: null, knit: 'jersey' },
     polo: { sleeve: 'short', sleeveLen: 0.5, hem: 0.12, bulk: 1.02, neck: 'polo', dip: 0.05, cuff: 'rib', placket: 0.42, buttons: 2, knit: 'pique' },
     long: { sleeve: 'long', hem: 0.16, bulk: 1, neck: 'crew', dip: 0.09, cuff: 'rib', knit: 'jersey' },
+    rugby: { sleeve: 'long', hem: 0.16, bulk: 1.07, neck: 'polo', dip: 0.05, cuff: 'rib', placket: 0.4, buttons: 3, knit: 'jersey' },
     shirt: { sleeve: 'long', hem: 0.2, bulk: 1.04, neck: 'shirt', dip: 0.07, cuff: 'shirt', placket: 'full', buttons: 7, knit: 'weave' },
     sweater: { sleeve: 'long', hem: 0.12, bulk: 1.08, neck: 'crew', dip: 0.07, cuff: 'rib', hemRib: true, knit: 'knit' },
     quarterzip: { sleeve: 'long', hem: 0.12, bulk: 1.08, neck: 'stand', dip: 0.03, cuff: 'rib', hemRib: true, zip: 0.5, knit: 'knit' },
@@ -524,6 +525,36 @@
         ctx.fillRect(i * period + period * 0.68, 0, size * 0.008, size);
       }
       ctx.globalAlpha = 1;
+    } else if (pattern === 'gingham') {
+      const period = size / 10;
+      ctx.fillStyle = accent;
+      ctx.globalAlpha = 0.5;
+      for (let i = 0; i < 10; i++) {
+        ctx.fillRect(0, i * period, size, period / 2);
+        ctx.fillRect(i * period, 0, period / 2, size);
+      }
+      ctx.globalAlpha = 1;
+    } else if (pattern === 'hoop') {
+      const period = size / 3;
+      ctx.fillStyle = accent;
+      for (let i = 0; i < 3; i++) ctx.fillRect(0, i * period, size, period / 2);
+    } else if (pattern === 'chambray') {
+      // Indigo warp, white weft: a fine twill with slubs.
+      const rand = rng(11);
+      ctx.strokeStyle = accent;
+      ctx.globalAlpha = 0.28;
+      ctx.lineWidth = 1.2;
+      for (let x = -size; x < size; x += 4) {
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x + size, size);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+      for (let i = 0; i < size * 2; i++) {
+        ctx.fillStyle = rand() < 0.5 ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,30,0.1)';
+        ctx.fillRect(rand() * size, rand() * size, 4 + rand() * 14, 1);
+      }
     } else if (pattern === 'cable') {
       const cols = 5;
       const period = size / cols;
@@ -672,6 +703,15 @@
     // Hem: a rib band or a stitched turn-up.
     if (cut.hemRib) {
       const bh = Y(0.13);
+      if (product.trim) {
+        ctx.fillStyle = product.trim;
+        ctx.fillRect(0, H - bh, W, bh);
+      }
+      if (product.tipping) {
+        ctx.fillStyle = product.tipping;
+        ctx.fillRect(0, H - bh * 0.72, W, bh * 0.1);
+        ctx.fillRect(0, H - bh * 0.5, W, bh * 0.1);
+      }
       ctx.fillStyle = 'rgba(0,0,0,0.14)';
       ctx.fillRect(0, H - bh, W, bh);
       ctx.strokeStyle = 'rgba(0,0,0,0.16)';
@@ -859,8 +899,14 @@
     cv.height = 64;
     const ctx = cv.getContext('2d');
     const rib = cut.neck === 'crew' || cut.neck === 'polo' || (cut.neck === 'stand' && cut.knit !== 'twill' && cut.knit !== 'fleece');
-    ctx.fillStyle = rib && !product.panel && cut.neck === 'crew' ? shade(product.color, -0.07) : product.color;
+    ctx.fillStyle = product.trim || (rib && !product.panel && cut.neck === 'crew' ? shade(product.color, -0.07) : product.color);
     ctx.fillRect(0, 0, 512, 64);
+    if (product.tipping) {
+      // Tipped collar: two thin stripes near the edge.
+      ctx.fillStyle = product.tipping;
+      ctx.fillRect(0, 50, 512, 4);
+      ctx.fillRect(0, 57, 512, 3);
+    }
     if (cut.zip) {
       ctx.fillStyle = 'rgba(20,20,20,0.8)';
       ctx.fillRect(250, 0, 12, 64);
@@ -1045,7 +1091,7 @@
         const cuffTile = document.createElement('canvas');
         cuffTile.width = cuffTile.height = 8;
         const cctx = cuffTile.getContext('2d');
-        cctx.fillStyle = rib ? shade(product.color, -0.08) : product.color;
+        cctx.fillStyle = product.trim || (rib ? shade(product.color, -0.08) : product.color);
         cctx.fillRect(0, 0, 8, 8);
         const cuffMap = keep(this._tex(cuffTile), textures);
         const cuffMat = keep(this._fabric(cuffMap, rib ? 'rib' : cut.knit, [rib ? 1.26 / 0.04 : 20, 2]), materials);

@@ -102,8 +102,8 @@
   };
 
   /** The idle figure, turned by `yaw` and laid out in canvas pixels. */
-  function demoBody(W, H, t, yaw, animate) {
-    const wide = W / H > 1.15;
+  function demoBody(W, H, t, yaw, animate, right) {
+    const wide = right ?? W / H > 0.95;
     const k = Math.min(H * 0.8, W / (wide ? 1.5 : 0.95));
     const cx = wide ? W * 0.66 : W * 0.5;
     const shoulderY = H * 0.31;
@@ -567,7 +567,7 @@
       if (this.wear) {
         const dt = Math.min(100, now - (this.lastNow || now));
         if (!this.drag && now - this.lastDrag > 2500 && !reducedMotion.matches) this.yaw += dt * 0.00045;
-        const body = demoBody(W, H, now / 1000, this.yaw, !reducedMotion.matches);
+        const body = demoBody(W, H, now / 1000, this.yaw, !reducedMotion.matches, this.canvas.clientWidth > 700 || W / H > 0.95);
         // A soft shadow on the backdrop behind the figure.
         const sh = body.rs.x - body.ls.x;
         const cx = (body.ls.x + body.rs.x) / 2 + W * 0.035;
@@ -589,7 +589,7 @@
         return;
       }
 
-      const wide = W / H > 1.15;
+      const wide = W / H > 0.95;
       const side = wide ? H * 1.12 : Math.min(H * 0.92, W * 1.02);
       const cx = wide ? W * 0.68 : W * 0.5;
       const pose = posePx(POSES.stand, cx - side / 2, wide ? -H * 0.04 : -H * 0.02, side, side);
@@ -869,4 +869,5 @@
   }
 
   Level.Mirror = Mirror;
+  Level.demoBody = demoBody;
 })((window.Level = window.Level || {}));
