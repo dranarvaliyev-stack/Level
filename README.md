@@ -43,3 +43,7 @@ Add an entry to `PRODUCTS` in `js/catalog.js`:
 ## Limits
 
 The catalogue is sample data with placeholder names and prices. The overlay is an illustration of each cut scaled to the tracked body, not a measured or physically simulated fit.
+
+## Also in this repository
+
+[`hollowmere/`](hollowmere/README.md) holds *Hollowmere*, a first-person co-op puzzle game for two players in the browser. It is a separate project with its own Node server: see its README to run it.

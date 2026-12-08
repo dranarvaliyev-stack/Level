@@ -1,0 +1,16 @@
+{
+  "name": "hollowmere",
+  "version": "1.0.0",
+  "description": "Hollowmere: a first-person co-op puzzle story for two players, in the browser.",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "start": "node server/server.js",
+    "test": "node --test test/*.test.js"
+  },
+  "engines": { "node": ">=18" },
+  "dependencies": {
+    "three": "0.187.0",
+    "ws": "8.23.1"
+  }
+}
