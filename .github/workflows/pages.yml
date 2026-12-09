@@ -1,0 +1,39 @@
+# Publishes the site to GitHub Pages: the root page as it is, and Hollowmere under /hollowmere/.
+# One-time setup: Settings → Pages → Source: "GitHub Actions". Pages only deploys from the
+# branches allowed in Settings → Environments → github-pages (by default, the default branch).
+name: Pages
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master, claude/gracious-mccarthy-mlwmf6, claude/determined-albattani-hd6i3l]
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Assemble the site
+        run: |
+          mkdir -p _site
+          for f in index.html css js assets; do [ -e "$f" ] && cp -r "$f" _site/; done
+          if [ -d hollowmere/public ]; then cp -r hollowmere/public _site/hollowmere; fi
+          touch _site/.nojekyll
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4

@@ -1,12 +1,14 @@
 # Hollowmere
 
-A first-person co-op puzzle game for two players, played in the browser.
+A first-person co-op puzzle game for two, played in the browser.
 
 On a stormy night, siblings Mira and Theo Vane return to their late grandfather's house by the lake. The storm cuts the power and the old doors seal them apart: Mira upstairs in the study, Theo down in the cellar. Their only link is a pair of walkie-talkies. Somewhere in the static, their grandfather Elias's voice is still on the air.
 
-Neither sibling can solve anything alone. One sees the clue and the other works the machine, so the game is played by talking: describe what you see, listen, try.
+Neither sibling can solve anything alone. One sees the clue and the other works the machine, so the game is played by talking: describe what you see, listen, try. Halfway through they find each other, and in the end they have to walk out into the garden together.
 
 ## Play
+
+Hollowmere is a static web page. Open `public/index.html` from any web server, or run the bundled one:
 
 ```bash
 npm install
@@ -16,25 +18,33 @@ npm install
 npm start
 ```
 
-Open <http://localhost:3000> in Chrome or Edge on a desktop or laptop (it needs a mouse and keyboard).
+Then open <http://localhost:3000> in Chrome, Edge or Firefox on a computer with a mouse and keyboard.
 
-- **Host a game** gives you a four-letter house code and an invite link.
-- **Join a friend** takes that code.
-- **Play alone** lets you control both siblings and switch between them with Tab.
+From the title screen:
 
-Each player picks a sibling in the lobby and presses *I'm ready*. The game starts when both are ready.
+- **Play with a friend** gives you a four-letter house code and an invite link to send.
+- **Join a friend** takes that code (an invite link fills it in for you).
+- **Play with a companion** puts a bot in the other sibling's shoes. It walks its half of the house, reads you its clues over the radio, and does what you tell it.
 
-### Playing with a friend
+Then each of you clicks Mira or Theo by the library fire and presses Ready.
 
-The server prints its LAN addresses on start, for example `http://192.168.1.20:3000`. A friend on the same network opens that address and joins with the code.
+### Talking
 
-Over the internet, either host it or tunnel it:
-- Host the folder on any Node host that allows WebSockets (Render, Railway, Fly.io, a VPS). The server reads `PORT` from the environment.
-- Or expose your local server with a tunnel such as `cloudflared tunnel --url http://localhost:3000`.
+Hold **V** to talk to a friend by voice. Press **Enter** to bring up the radio. From there you can type, or use the reply buttons. They turn what you see into a clear sentence: you pick the fuse symbols, glyphs, pipes or valves and it sends something like "Sun up, moon down." Your partner's lines show as subtitles, and everything is kept in the radio log. The companion understands the same sentences, so you can also type plainly: "open red twice", "pipes 2, 5, 1, 3, 4", "eye, fish, key, waves".
 
-The page and the game traffic go through the server. Voice chat is peer to peer over WebRTC, using public STUN servers to find a route. On most home networks this just works. On strict corporate or mobile networks voice may fail to connect; the typed radio (Enter) always works.
+### Putting it online
 
-Browsers allow the microphone only on `https://` or `localhost`. Over plain `http://` on a LAN, voice is unavailable but typed chat still works. A tunnel or a host with HTTPS gives you voice.
+**Any static host (GitHub Pages, Netlify, itch.io, a plain web server).** Upload the `public/` folder. Online play then runs peer to peer. The host's browser runs the game and the friend connects to it directly over WebRTC. The free [PeerJS](https://peerjs.com) broker only introduces the two browsers. Nothing else is needed.
+
+To turn on GitHub Pages for this repository:
+
+1. In the repository's **Settings → Pages**, set **Source** to *GitHub Actions*.
+2. In **Settings → Environments → github-pages**, allow the branch you deploy from (by default only the default branch may deploy).
+3. Push, or run the *Pages* workflow by hand (`.github/workflows/pages.yml`). The game appears at `https://<you>.github.io/<repository>/hollowmere/`, next to whatever the root of the repository already publishes.
+
+**The Node server (`npm start`).** It serves the page and also runs games itself over WebSockets. The page notices this and uses the server instead of peer to peer. Use it on a LAN (the server prints its addresses) or on any Node host that allows WebSockets. The server reads `PORT` from the environment.
+
+Browsers only allow the microphone on `https://` or `localhost`. Without it, the typed radio and reply buttons still work. Voice goes directly between the two browsers. On very strict networks it may not connect, but the typed radio always does.
 
 ## Controls
 
@@ -44,53 +54,65 @@ Browsers allow the microphone only on `https://` or `localhost`. Over plain `htt
 | Shift / C | Run / crouch |
 | E or left click | Use (right click turns a dial or valve back) |
 | F | Torch |
-| V (hold) | Talk on the radio |
-| Enter | Type on the radio |
+| V (hold) | Talk by voice |
+| Enter | Radio: type, or use the reply buttons |
 | J / H | Journal / hint |
 | Q | Skip a line of dialogue |
-| Tab | Switch sibling (solo only) |
 | Esc | Pause |
 
-The settings cover graphics quality (Low, Medium, High, Ultra), mouse sensitivity, field of view, volumes, inverted look and spoken dialogue. Quality is picked automatically on first run. Add `?quality=low` to the URL to force a preset.
+The settings cover graphics quality (Low, Medium, High, Ultra), subtitle size, mouse sensitivity, field of view, volumes and inverted look. *Keep the frame rate up* lowers the render resolution for a while when frames run long, then climbs back. Quality is picked automatically on first run. Add `?quality=low` to the URL to force a preset, or `?fps` to show the frame rate.
 
 ## The story
 
-Five chapters, each a puzzle split between the two siblings:
+Six chapters:
 
 1. **Static.** Theo is in the dark at the cellar fuse box. Mira has Grandpa's wiring sketch.
 2. **Words Without Shapes.** Mira's door has a four-glyph lock. The code is chalked on Theo's workshop wall.
 3. **Rose's Song.** A music box upstairs plays Grandma Rose's song. Theo has to play it back on a pipe organ.
 4. **Pressure.** Theo turns the boiler valves. Only Mira can read the gauges.
 5. **Resonance.** In the glass conservatory, both levers must be pulled at the same moment.
+6. **Out.** The garden door opens. The night ends when both of you are outside.
 
 Puzzle solutions are generated from a seed, so each game is different. Six cassette tapes hidden around the house fill in the family's story.
 
 ## How it is made
 
-Everything is generated in code: there are no image, model or audio files.
-
-- **Rendering.** [three.js](https://threejs.org) with physically based materials.
-  - Textures (wood, damask wallpaper, brick, stone, rugs, brass, copper, iron) are painted procedurally on canvases at load time, with normal and roughness maps.
-  - Post-processing: ambient occlusion (GTAO), bloom, a film grade (vignette, grain, split tone) and SMAA.
-  - Custom shaders draw the sky with moon, clouds and lightning, the fire, GPU rain, dust motes and light shafts.
-- **Sound.** Synthesised live with the Web Audio API: rain, thunder, footsteps, the organ, the music box, the score, and a band-pass and distortion "walkie-talkie" chain that both the radio broadcasts and your partner's voice pass through.
-- **Networking.** A small Node server with WebSocket rooms. It runs the same game logic as solo play (`public/shared/`). The server is the authority on puzzle state, so both players always see the same house.
+- **Rendering.** [three.js](https://threejs.org) (vendored in `public/vendor/three`) with physically based materials.
+  - **Textures.** Wood, damask wallpaper, brick, stone, rugs, brass, fir needles and leaves are painted in code on canvases at load time.
+  - **Trees.** Firs are instanced branch cards with a needle texture, drooping in whorls around the trunk and swaying in the wind. Bushes have a shell of leaf cards.
+  - **Post-processing.** Ambient occlusion (GTAO), bloom, a film grade and SMAA.
+  - **Shaders.** Custom shaders draw the sky, fire, rain, dust and light shafts.
+- **Speed.** Static furniture is merged per material in 4 m cells. Shadow maps are redrawn on a schedule rather than every frame. The render resolution adapts to keep the frame rate up.
+- **Characters.** Mira and Theo are the Mixamo *X Bot* rig (from the three.js examples) with mocap idle, walk and run, dressed in code. Coats, trousers and sleeves are fitted to the body and skinned to its bones. Gloves, boots and hair are cut from the body mesh, and scarves, hats and the backpack ride on bones. Simple two-bone IK makes them hold the radio to their mouth when they talk and point the torch where they look. In first person you see your own gloved hands holding the radio and the torch.
+- **Sound.** Synthesised live with the Web Audio API: rain, thunder, footsteps, the organ, the music box and the score. A walkie-talkie filter chain colours the radio broadcasts and your partner's voice.
+- **The companion.** `bot.js` plays a sibling through the same messages a person sends. It walks set routes, says its clues, and understands radio sentences with `parse.js`.
+- **Networking.** One `Room` (`public/shared/room.js`) runs the rules (`logic.js`), wherever it lives: in the Node server, in the host's browser (peer to peer), or in your page with the companion. The Room is the authority, so both players always see the same house.
 
 | Path | Role |
 | --- | --- |
-| `server/server.js` | Static files, WebSocket rooms, health check at `/health` |
-| `public/shared/logic.js` | Rules, puzzle generation and state (shared by server and client) |
-| `public/shared/room.js` | A room: players, lobby, relaying actions, poses, chat and voice signalling |
-| `public/js/main.js` | Boot, menus, lobby, game flow, input and the main loop |
-| `public/js/world.js` | The house: rooms, furniture, lights, weather, collisions |
+| `server/server.js` | Static files and WebSocket rooms |
+| `public/shared/logic.js`, `room.js` | Rules, puzzle generation and state; a room of two players |
+| `public/js/main.js` | Boot, menus, the lobby by the fire, game flow, input and the main loop |
+| `public/js/net.js` | Transports: server, peer to peer, and the in-page room with the companion |
+| `public/js/bot.js`, `parse.js` | The companion, and the radio-sentence parser it uses |
+| `public/js/radiopad.js` | The radio's reply buttons |
+| `public/js/characters.js` | Dressing, posing and animating Mira and Theo, and the first-person arms |
+| `public/js/world.js`, `vegetation.js` | The house and garden, lights, weather, trees, collisions |
 | `public/js/puzzles.js` | Interactive objects, doors and puzzle machines |
-| `public/js/story.js` | Chapters, objectives, radio broadcasts, tapes and the ending |
-| `public/js/player.js` | First-person movement, hands and radio, the partner's avatar |
-| `public/js/render.js` | Renderer, quality presets and post-processing |
-| `public/js/textures.js`, `docs.js` | Procedural textures and in-game documents |
-| `public/js/audio.js` | Procedural sound and music |
-| `public/js/voice.js` | Push-to-talk voice over WebRTC |
-| `public/js/net.js` | Online connection, and the in-page room used for solo play |
+| `public/js/story.js` | Chapters, objectives, broadcasts, tapes and the ending |
+| `public/js/player.js` | First-person movement, and your partner's avatar |
+| `public/js/render.js` | Renderer, quality presets, post-processing and adaptive resolution |
+| `public/js/textures.js`, `docs.js`, `props.js` | Procedural textures, in-game documents and furniture |
+| `public/js/audio.js`, `voice.js` | Procedural sound; push-to-talk voice over WebRTC |
+
+`scripts/vendor.mjs` copies three.js and PeerJS from `node_modules` into `public/vendor`.
+
+## Credits
+
+- [three.js](https://threejs.org), MIT licence.
+- [PeerJS](https://peerjs.com), MIT licence.
+- *X Bot* character and animations by [Mixamo](https://www.mixamo.com), as shipped with the three.js examples.
+- Fonts under the SIL Open Font License, via [Fontsource](https://fontsource.org): IM Fell English (Igino Marini), Courier Prime (Alan Dague-Greene), and Source Sans 3 (Adobe).
 
 ## Tests
 
@@ -98,18 +120,33 @@ Everything is generated in code: there are no image, model or audio files.
 npm test
 ```
 
-This runs the game-logic unit tests.
+This runs the unit tests for the game logic and the radio-sentence parser.
 
-There are also two browser playthroughs that drive the real game in headless Chromium. One plays solo from start to finish. The other connects two players and checks the lobby, voice, chat, pose sync, permissions, every puzzle, the ending, restart and disconnects. Start the server first, then:
+Two browser playthroughs drive the real game in headless Chromium:
+
+- `companion.cjs` plays all six chapters as Mira, telling the bot (Theo) what to do over the radio.
+- `online.cjs` connects two players and checks the lobby, voice, chat, pose sync, permissions, every puzzle, the garden exit, restart and disconnects.
+
+Start the server first, then:
 
 ```bash
 npm i -D playwright && npx playwright install chromium
 ```
 
 ```bash
-node test/e2e/solo.cjs
+node test/e2e/companion.cjs
 ```
 
 ```bash
 node test/e2e/online.cjs
+```
+
+To test peer-to-peer play instead, serve `public/` with any static server and run a local PeerServer:
+
+```bash
+npx peerjs --port 9000 --host 127.0.0.1
+```
+
+```bash
+BASE='http://localhost:8124/?peer=127.0.0.1:9000/' node test/e2e/online.cjs
 ```

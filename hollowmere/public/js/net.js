@@ -74,6 +74,13 @@ export class OnlineNet extends Emitter {
 
 /** Is the page served by the Hollowmere Node server (which has /health), or by a static host? */
 export async function hasServer() {
+  // The Node server marks its pages with a Server-Timing entry, so a static host (where the
+  // health check would only log a 404) is recognised without a request.
+  const nav = performance.getEntriesByType?.('navigation')?.[0];
+  if (nav && Array.isArray(nav.serverTiming)) {
+    if (nav.serverTiming.some((e) => e.name === 'hollowmere')) return true;
+    if (location.protocol !== 'file:') return false;
+  }
   try {
     const ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort(), 2500);
@@ -142,10 +149,35 @@ export class PeerNet extends Emitter {
     this.conns = new Map(); // host: playerId -> DataConnection
     this.conn = null; // guest: connection to the host
     this.closed = false;
+    this.seen = new Map(); // peer -> last time we heard from it
   }
 
   async connect() {
     this.Peer = await loadPeerJS();
+    // Closing the tab: tell the other side now rather than letting it time out.
+    this.onHide = () => this.close();
+    addEventListener('pagehide', this.onHide);
+    // Heartbeats both ways. A side that says nothing for 30 s has gone (a closed tab says so
+    // at once through pagehide; the long wait is for slow machines and background tabs).
+    this.beat = setInterval(() => {
+      const now = performance.now();
+      if (this.room) {
+        for (const [pid, c] of this.conns) {
+          if (c.open) c.send({ t: 'hb' });
+          if (now - (this.seen.get(pid) ?? now) > 30000) {
+            this.conns.delete(pid);
+            c.close();
+            this.room.leave(pid);
+          }
+        }
+      } else if (this.conn && this.conn.open) {
+        this.conn.send({ t: 'hb' });
+        if (now - (this.seen.get('host') ?? now) > 30000 && !this.closed) {
+          this.closed = true;
+          this.emit({ t: 'disconnected' });
+        }
+      }
+    }, 2000);
   }
 
   send(m) {
@@ -188,10 +220,12 @@ export class PeerNet extends Emitter {
           return;
         }
         this.conns.set(pid, conn);
+        this.seen.set(pid, performance.now());
         this.room.join(pid, (conn.metadata && conn.metadata.name) || 'Guest');
       });
       conn.on('data', (m) => {
-        if (m && typeof m === 'object' && m.t !== 'create' && m.t !== 'join') this.room?.handle(pid, m);
+        this.seen.set(pid, performance.now());
+        if (m && typeof m === 'object' && m.t !== 'create' && m.t !== 'join' && m.t !== 'hb') this.room?.handle(pid, m);
       });
       conn.on('close', () => {
         if (this.conns.get(pid) === conn) {
@@ -222,13 +256,15 @@ export class PeerNet extends Emitter {
       if (!opened) this.fail('peer-unavailable', code);
     }, 15000);
     peer.on('open', () => {
-      const conn = (this.conn = peer.connect(PEER_PREFIX + code, { reliable: true, metadata: { name } }));
+      const conn = (this.conn = peer.connect(PEER_PREFIX + code, { reliable: true, serialization: 'json', metadata: { name } }));
       conn.on('open', () => {
         opened = true;
+        this.seen.set('host', performance.now());
         clearTimeout(timer);
       });
       conn.on('data', (m) => {
-        if (!m || typeof m !== 'object') return;
+        this.seen.set('host', performance.now());
+        if (!m || typeof m !== 'object' || m.t === 'hb') return;
         if (m.t === 'joined') this.id = m.id;
         this.emit(m);
       });
@@ -245,6 +281,8 @@ export class PeerNet extends Emitter {
 
   close() {
     this.closed = true;
+    clearInterval(this.beat);
+    if (this.onHide) removeEventListener('pagehide', this.onHide);
     for (const c of this.conns.values()) c.close();
     this.conns.clear();
     this.conn?.close();

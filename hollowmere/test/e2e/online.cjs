@@ -2,6 +2,8 @@
 //   npm start            (in another terminal)
 //   npm i -D playwright && npx playwright install chromium
 //   node test/e2e/online.cjs     (BASE=http://host:port/ to test another server, OUT=dir for screenshots)
+// Peer to peer (static hosting): serve public/ with any static server, run a PeerServer
+// (npx peerjs --port 9000), then BASE='http://localhost:8124/?peer=localhost:9000/' node test/e2e/online.cjs
 const { chromium } = require('playwright');
 const out = process.env.OUT || require('os').tmpdir();
 const URL = process.env.BASE || 'http://localhost:3000/';
@@ -13,7 +15,7 @@ const URL = process.env.BASE || 'http://localhost:3000/';
     const page = await ctx.newPage();
     page.on('pageerror', (e) => errors.push(`${name}: ${e.message}`));
     page.on('console', (m) => m.type() === 'error' && errors.push(`${name}: ${m.text()}`));
-    await page.addInitScript((n) => localStorage.setItem('hollowmere.settings', JSON.stringify({ tts: false, quality: 'low', name: n })), name);
+    await page.addInitScript((n) => localStorage.setItem('hollowmere.settings', JSON.stringify({ quality: 'low', name: n })), name);
     await page.goto(url);
     await page.waitForFunction(() => document.getElementById('menu').classList.contains('show'), null, { timeout: 120000 });
     return page;
@@ -24,12 +26,14 @@ const URL = process.env.BASE || 'http://localhost:3000/';
 
   const A = await mk('Ana', URL);
   await A.fill('#player-name', 'Ana');
-  await A.click('[data-action="host"]');
+  await A.click('[data-action="friend"]');
   await wait(A, () => /^[A-Z]{4}$/.test(document.getElementById('room-code').textContent));
   const code = await A.textContent('#room-code');
   check(`host got a room code (${code})`, /^[A-Z]{4}$/.test(code));
 
-  const B = await mk('Ben', `${URL}?join=${code}`);
+  const joinUrl = new globalThis.URL(URL);
+  joinUrl.searchParams.set('join', code);
+  const B = await mk('Ben', joinUrl.href);
   await B.fill('#player-name', 'Ben');
   const joinShown = await B.evaluate(() => !document.getElementById('join-form').classList.contains('hidden'));
   if (!joinShown) await B.click('[data-action="join"]');
@@ -104,8 +108,15 @@ const URL = process.env.BASE || 'http://localhost:3000/';
   await PA.waitForTimeout(1800);
   check('a lone lever pull springs back', await PA.evaluate(() => !window.hollowmere.game.view.puzzles.levers.mira && !window.hollowmere.game.view.puzzles.solved.levers));
   await Promise.all([send(PA, { type: 'lever', who: 'mira' }), send(PB, { type: 'lever', who: 'theo' })]);
-  check('pulling together starts the ending on both', (await wait(PA, () => window.hollowmere.game.mode === 'ending')) && (await wait(PB, () => window.hollowmere.game.mode === 'ending')));
-  await PA.waitForTimeout(3000);
+  check('pulling together opens the garden door (chapter six) on both', (await wait(PA, () => window.hollowmere.game.chapter === 6)) && (await wait(PB, () => window.hollowmere.game.chapter === 6)));
+  // Getting out: one sibling outside is not enough; both outside ends the night.
+  await PA.evaluate(() => window.hollowmere.player.pos.set(15.5, 0, -0.8));
+  check('partner is told when you step outside', await wait(PB, () => /outside in the garden/.test(document.getElementById('toast').textContent)));
+  check('one sibling outside does not end it', await PA.evaluate(() => window.hollowmere.game.mode === 'playing'));
+  await PB.evaluate(() => window.hollowmere.player.pos.set(15.5, 0, 0.9));
+  check('both outside starts the ending on both', (await wait(PA, () => window.hollowmere.game.mode === 'ending')) && (await wait(PB, () => window.hollowmere.game.mode === 'ending')));
+  await PA.waitForTimeout(5000);
+  await PA.screenshot({ path: `${out}/online-garden.png` });
   for (let k = 0; k < 12; k++) { for (const P of [PA, PB]) await P.evaluate(() => window.hollowmere.story.skip()); await PA.waitForTimeout(400); }
   check('ending screen on both', (await wait(PA, () => document.getElementById('ending').classList.contains('show'), null, 20000)) && (await wait(PB, () => document.getElementById('ending').classList.contains('show'), null, 20000)));
   await PB.screenshot({ path: `${out}/online-ending.png` });

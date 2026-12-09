@@ -59,6 +59,9 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, {
       'content-type': TYPES[path.extname(file)] || 'application/octet-stream',
       'cache-control': /[\\/](vendor|assets)[\\/]/.test(file) ? 'public, max-age=86400' : 'no-cache',
+      // Tells the page, with no extra request, that this server can run games (see net.js).
+      'server-timing': 'hollowmere',
+      'timing-allow-origin': '*',
     });
     fs.createReadStream(file).pipe(res);
   });
