@@ -8,9 +8,15 @@
     "start": "node server/server.js",
     "test": "node --test test/*.test.js"
   },
-  "engines": { "node": ">=18" },
+  "engines": {
+    "node": ">=18"
+  },
   "dependencies": {
     "three": "0.187.0",
     "ws": "8.23.1"
+  },
+  "devDependencies": {
+    "peer": "^1.0.2",
+    "peerjs": "^1.5.5"
   }
 }

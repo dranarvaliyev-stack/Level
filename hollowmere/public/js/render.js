@@ -29,7 +29,7 @@ const GradeShader = {
     tDiffuse: { value: null },
     uTime: { value: 0 },
     uVignette: { value: 1.05 },
-    uGrain: { value: 0.028 },
+    uGrain: { value: 0.018 },
     uFade: { value: 0 },
     uAberration: { value: 0.0016 },
     uFlash: { value: 0 },
@@ -61,7 +61,7 @@ const GradeShader = {
       float vig = smoothstep(0.85, 0.2, r2 * uVignette * 2.2);
       col *= mix(0.35, 1.0, vig);
       float g = rand(vUv * vec2(1920.0, 1080.0) + fract(uTime * 7.3) * 100.0) - 0.5;
-      col += g * uGrain * (0.4 + 0.6 * (1.0 - smoothstep(0.0, 0.6, l)));
+      col += g * uGrain * (0.12 + 0.88 * smoothstep(0.0, 0.45, l));
       col *= 1.0 - uFade;
       gl_FragColor = vec4(max(col, 0.0), 1.0);
     }
@@ -93,8 +93,9 @@ export class Renderer {
     const r = this.renderer;
     const q = this.q;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    if (q.pixelRatio < 1) r.setPixelRatio(q.pixelRatio);
-    else r.setPixelRatio(Math.min(dpr, q.pixelRatio));
+    this.basePR = q.pixelRatio < 1 ? q.pixelRatio : Math.min(dpr, q.pixelRatio);
+    this.scale = this.scale || 1;
+    r.setPixelRatio(this.basePR * this.scale);
     const w = window.innerWidth;
     const h = window.innerHeight;
     r.setSize(w, h, false);
@@ -119,6 +120,40 @@ export class Renderer {
     if (q.aa === 'smaa') composer.addPass(new SMAAPass());
     else if (q.aa === 'fxaa') composer.addPass(new FXAAPass());
     this.composer = composer;
+    this.resize();
+  }
+
+  /**
+   * Keep the frame rate up: if frames run long for a couple of seconds, render at a lower
+   * resolution (and drop ambient occlusion last); if there is headroom for a while, climb back.
+   */
+  govern(dt, on = true) {
+    if (!this.composer) return;
+    const G = (this.gov ||= { avg: 1 / 60, slow: 0, fast: 0, cool: 2 });
+    G.avg += (dt - G.avg) * 0.05;
+    G.cool -= dt;
+    if (!on || G.cool > 0) return;
+    if (G.avg > 1 / 46) G.slow += dt;
+    else G.slow = 0;
+    if (G.avg < 1 / 57) G.fast += dt;
+    else G.fast = 0;
+    if (G.slow > 1.5) {
+      G.slow = 0;
+      G.cool = 2;
+      if (this.scale > 0.62) this.setScale(this.scale - 0.12);
+      else if (this.ao && this.ao.enabled) this.ao.enabled = false;
+    } else if (G.fast > 6) {
+      G.fast = 0;
+      G.cool = 3;
+      if (this.ao && !this.ao.enabled) this.ao.enabled = true;
+      else if (this.scale < 1) this.setScale(Math.min(1, this.scale + 0.08));
+    }
+  }
+
+  setScale(s) {
+    this.scale = s;
+    this.renderer.setPixelRatio(this.basePR * s);
+    this.composer.setPixelRatio?.(this.basePR * s);
     this.resize();
   }
 

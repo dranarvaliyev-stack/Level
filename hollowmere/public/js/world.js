@@ -441,6 +441,7 @@ export class World {
     this.buildWorkshop();
     this.buildStore();
     this.buildOutside();
+    this.buildGarden();
     this.buildLights();
     this.buildDust();
     return this;
@@ -762,14 +763,21 @@ export class World {
     const sides = [
       { axis: 'x', fixed: r.z0, inward: 1, from: r.x0, to: r.x1 + T },
       { axis: 'x', fixed: r.z1, inward: -1, from: r.x0, to: r.x1 + T },
-      { axis: 'z', fixed: r.x1, inward: -1, from: r.z0 - T, to: r.z1 + T },
+      { axis: 'z', fixed: r.x1, inward: -1, from: r.z0 - T, to: r.z1 + T, door: true },
     ];
+    // The garden door sits in the middle bay of the east wall.
+    const DW = 1.05;
+    this.anchors.gardenDoor = { pos: new THREE.Vector3(r.x1 - T / 2, 0, -DW / 2), w: DW, zone: 'cons' };
     const frame = M.iron;
     for (const s of sides) {
-      this.wall(zone, { axis: s.axis, fixed: s.fixed, from: s.from, to: s.to, y: 0, h: knee, inward: s.inward, mat: M.brick, tile: 2, crown: false });
+      this.wall(zone, { axis: s.axis, fixed: s.fixed, from: s.from, to: s.to, y: 0, h: knee, inward: s.inward, mat: M.brick, tile: 2, crown: false, openings: s.door ? [{ at: 0, w: DW + 0.04, bottom: 0, top: knee + 0.01, noCasing: true }] : [] });
       // Colliders up to head height for the glass
       if (s.axis === 'x') this.collider(s.from, s.to, s.fixed - (s.inward > 0 ? T : 0), s.fixed + (s.inward > 0 ? 0 : T), 0, 4);
-      else this.collider(s.fixed - (s.inward > 0 ? T : 0), s.fixed + (s.inward > 0 ? 0 : T), s.from, s.to, 0, 4);
+      else if (s.door) {
+        this.collider(s.fixed - T, s.fixed, s.from, -DW / 2, 0, 4);
+        this.collider(s.fixed - T, s.fixed, DW / 2, s.to, 0, 4);
+        this.floor(s.fixed - 0.4, s.fixed + 0.6, -DW / 2, DW / 2, 0, 'stone');
+      } else this.collider(s.fixed - (s.inward > 0 ? T : 0), s.fixed + (s.inward > 0 ? 0 : T), s.from, s.to, 0, 4);
       const len = s.to - s.from;
       const n = Math.round(len / 1.15);
       const step = len / n;
@@ -777,10 +785,22 @@ export class World {
       const gh = eaves - knee;
       for (let k = 0; k < n; k++) {
         const c = s.from + step * (k + 0.5);
-        const pane = P.mesh(new THREE.PlaneGeometry(step - 0.06, gh - 0.06), M.glass, 0, 0, 0, { cast: false, receive: false });
-        const streak = P.mesh(new THREE.PlaneGeometry(step - 0.06, gh - 0.06), this.rainGlass, 0, 0, 0.01, { cast: false, receive: false });
+        // The door bay only gets a transom pane above the door.
+        const isDoor = s.door && Math.abs(c) < step / 2;
+        const ph = isDoor ? eaves - 2.5 : gh;
+        const pane = P.mesh(new THREE.PlaneGeometry(step - 0.06, ph - 0.06), M.glass, 0, 0, 0, { cast: false, receive: false });
+        const streak = P.mesh(new THREE.PlaneGeometry(step - 0.06, ph - 0.06), this.rainGlass, 0, 0, 0.01, { cast: false, receive: false });
         const g = new THREE.Group();
         g.add(pane, streak);
+        if (isDoor) {
+          g.position.set(perp, 2.5 + ph / 2, c);
+          g.rotation.y = -Math.PI / 2;
+          this.zones.cons.add(g);
+          const head = P.mesh(P.rbox(0.09, 0.09, step, 0.01), frame);
+          head.position.set(perp, 2.5, c);
+          this.zones.cons.add(head);
+          continue;
+        }
         if (s.axis === 'x') {
           g.position.set(c, knee + gh / 2, perp);
           g.rotation.y = s.inward > 0 ? 0 : Math.PI;
@@ -1270,9 +1290,123 @@ export class World {
     const rm = rainMaterial();
     this.shaders.push(rm);
     this.rainMat = rm;
-    const rain = new THREE.LineSegments(rg, rm);
+    const rain = (this.rain = new THREE.LineSegments(rg, rm));
     rain.frustumCulled = false;
     this.zones.outside.add(rain);
+  }
+
+  // ---------- the garden, past the conservatory's east door ----------
+
+  buildGarden() {
+    const M = this.M;
+    const zone = 'outside';
+    const x0 = ROOMS.conservatory.x1 + T;
+    // Walkable ground and the bounds of the garden.
+    this.floor(x0, 33.6, -8.6, 8.6, 0, 'grass');
+    this.collider(33.6, 34.2, -9, 9, -1, 3);
+    this.collider(x0, 34.2, -9.2, -8.6, -1, 3);
+    this.collider(x0, 34.2, 8.6, 9.2, -1, 3);
+
+    // Terrace of worn flagstones, with a step down to the path.
+    const flags = new THREE.Group();
+    const stone = new THREE.MeshStandardMaterial({ map: this.lib.stone.map, normalMap: this.lib.stone.normalMap, roughnessMap: this.lib.stone.roughnessMap, color: 0x9a948a, roughness: 1 });
+    stone.map = stone.map.clone();
+    stone.map.repeat.set(0.6, 0.6);
+    stone.map.needsUpdate = true;
+    let seed = 11;
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    for (let x = x0 + 0.05; x < 15.6; x += 0.62)
+      for (let z = -3.1; z < 3.1; z += 0.62) {
+        const w = 0.56 + rnd() * 0.04;
+        const m = P.mesh(P.rbox(w, 0.08, 0.56 + rnd() * 0.04, 0.02), stone, x + 0.3, 0.0 - 0.03 + rnd() * 0.01, z + 0.3);
+        m.rotation.y = (rnd() - 0.5) * 0.05;
+        flags.add(m);
+      }
+    // Stepping stones down the garden.
+    for (let k = 0; k < 22; k++) {
+      const x = 16.2 + k * 0.78;
+      const z = Math.sin(k * 0.32) * 1.1;
+      const m = P.mesh(new THREE.CylinderGeometry(0.34 + rnd() * 0.06, 0.36, 0.06, 9), stone, x, -0.02, z + (rnd() - 0.5) * 0.1);
+      m.rotation.y = rnd() * 3;
+      m.scale.z = 0.8 + rnd() * 0.2;
+      flags.add(m);
+    }
+    this.zones[zone].add(flags);
+
+    // Clipped yew hedges along both sides.
+    const hedgeMat = M.foliage;
+    for (const side of [-1, 1])
+      for (let x = 15.8; x < 33; x += 2.4) {
+        if (side === 1 && x > 25 && x < 27.5) continue; // a gap with the bench
+        const h = new THREE.Group();
+        P.foliage(h, 1.0, hedgeMat, 0, 0.9, 0, Math.round(30 + x + side * 3) % 7);
+        h.scale.set(1.35, 1.0, 0.75);
+        h.position.set(x + 1.2, 0, side * 7.6);
+        h.traverse((o) => o.isMesh && (o.castShadow = true));
+        this.zones[zone].add(h);
+      }
+    // A low brick wall and an iron gate at the far end.
+    const wallMat = M.brick;
+    for (const [z0, z1] of [
+      [-9, -0.9],
+      [0.9, 9],
+    ]) {
+      const m = P.mesh(uvBox(0.4, 1.1, z1 - z0, 2), wallMat, 33.9, 0.55, (z0 + z1) / 2);
+      this.zones[zone].add(m);
+      this.zones[zone].add(P.mesh(P.rbox(0.5, 0.08, z1 - z0 + 0.1, 0.02), stone, 33.9, 1.14, (z0 + z1) / 2));
+    }
+    const gate = new THREE.Group();
+    for (let k = 0; k < 9; k++) P.cyl(gate, 0.014, 0.014, 1.5, M.iron, 0, 0.75, -0.8 + k * 0.2, 6);
+    for (const y of [0.2, 1.1]) P.box(gate, 0.04, 0.04, 1.7, M.iron, 0, y, 0, 0.005);
+    for (const z of [-0.95, 0.95]) P.box(gate, 0.18, 1.7, 0.18, stone, 0, 0.85, z, 0.02);
+    gate.position.set(33.9, 0, 0);
+    this.zones[zone].add(gate);
+
+    // Lamp posts with warm glass heads; one real light by the door, the rest glow.
+    const glow = new THREE.MeshStandardMaterial({ color: 0x2a2010, emissive: 0xffb466, emissiveIntensity: 3.5 });
+    this.gardenGlow = glow;
+    for (const [x, z] of [
+      [14.6, -3.4],
+      [21.5, 2.6],
+      [28.5, -2.3],
+    ]) {
+      const lp = new THREE.Group();
+      P.cyl(lp, 0.05, 0.07, 2.6, M.iron, 0, 1.3, 0, 10);
+      P.cyl(lp, 0.14, 0.1, 0.12, M.iron, 0, 0.06, 0, 12);
+      P.box(lp, 0.26, 0.34, 0.26, glow, 0, 2.78, 0, 0.02);
+      P.cyl(lp, 0.02, 0.2, 0.14, M.iron, 0, 3.02, 0, 4).rotation.y = Math.PI / 4;
+      lp.position.set(x, 0, z);
+      this.zones[zone].add(lp);
+      this.collider(x - 0.12, x + 0.12, z - 0.12, z + 0.12, -1, 3);
+    }
+    this.gardenLampPos = new THREE.Vector3(14.6, 2.7, -3.4);
+    // A bench in the hedge gap, facing the path.
+    const bench = new THREE.Group();
+    P.box(bench, 1.5, 0.05, 0.42, M.woodLight, 0, 0.45, 0, 0.01);
+    P.box(bench, 1.5, 0.4, 0.04, M.woodLight, 0, 0.75, 0.2, 0.01);
+    for (const x of [-0.65, 0.65]) P.box(bench, 0.06, 0.45, 0.42, M.iron, x, 0.22, 0, 0.005);
+    bench.position.set(26.2, 0, 7.4);
+    bench.rotation.y = Math.PI;
+    this.zones[zone].add(bench);
+    this.collider(25.4, 27, 7.1, 7.7, -1, 1);
+    // Rose's roses and a few shrubs.
+    const rose = new THREE.MeshStandardMaterial({ color: 0x8a1622, roughness: 0.6 });
+    for (const [x, z, r] of [
+      [16.4, -5.4, 0.6],
+      [18.0, 5.2, 0.55],
+      [23.3, -5.6, 0.7],
+      [30.8, 5.3, 0.6],
+      [31.2, -5.1, 0.5],
+    ]) {
+      const b = new THREE.Group();
+      P.foliage(b, r, M.foliage, 0, r * 0.8, 0, Math.round(x + z) % 5);
+      for (let k = 0; k < 7; k++) P.sphere(b, 0.05, rose, (rnd() - 0.5) * r * 1.4, r * (0.8 + rnd() * 0.7), (rnd() - 0.5) * r * 1.4, 6);
+      b.position.set(x, 0, z);
+      b.traverse((o) => o.isMesh && (o.castShadow = true));
+      this.zones[zone].add(b);
+      this.collider(x - r * 0.7, x + r * 0.7, z - r * 0.7, z + r * 0.7, -1, 2);
+    }
+    this.anchors.garden = { pos: new THREE.Vector3(19, 0, 0), zone };
   }
 
   // ---------- lights ----------
@@ -1300,6 +1434,7 @@ export class World {
     this.scene.add(moon, moon.target);
     this.moon = moon;
     this.moonBase = 1.6;
+    this.moonTint = new THREE.Color(0.62, 0.7, 0.88);
 
     const ps = Q.pointShadows;
     const pm = Q.pointShadowSize;
@@ -1328,6 +1463,8 @@ export class World {
     this.pointLight('theo', 0xffc58a, 18, 14, this.boilerBulb.x, this.boilerBulb.y, this.boilerBulb.z, { powered: true, shadow: ps >= 2, mapSize: pm });
     // Conservatory
     for (const p of this.consLanterns) this.pointLight('cons', 0xffc78a, 9, 10, p.x, p.y, p.z, { powered: true });
+    // The lamp by the garden door (it lives with the conservatory, which both of you always see).
+    this.pointLight('cons', 0xffb466, 7, 11, this.gardenLampPos.x, this.gardenLampPos.y, this.gardenLampPos.z, { flicker: 0.05 });
   }
 
   buildDust() {
@@ -1396,7 +1533,7 @@ export class World {
 
     // Lightning
     this.nextLightning -= dt;
-    if (this.nextLightning <= 0) {
+    if (this.nextLightning <= 0 && !this.calm) {
       this.nextLightning = 9 + Math.random() * 22;
       this.lightning = { t: 0, pattern: [0, 0.08, 0.16, 0.3].map((x) => x + Math.random() * 0.05), dist: Math.random() };
       if (this.onLightning) this.onLightning(this.lightning.dist);
@@ -1414,7 +1551,7 @@ export class World {
     }
     this.flash = flash;
     this.moon.intensity = this.moonBase + flash * 9;
-    this.moon.color.setRGB(0.62 + flash * 0.3, 0.7 + flash * 0.25, 0.88 + flash * 0.1);
+    this.moon.color.setRGB(this.moonTint.r + flash * 0.3, this.moonTint.g + flash * 0.25, this.moonTint.b + flash * 0.1);
     this.hemi.intensity = 0.55 + flash * 1.2;
     this.sky.material.uniforms.uFlash.value = flash;
     this.rainMat.uniforms.uFlash.value = flash;

@@ -1,4 +1,4 @@
-// Hollowmere: boot, menus, lobby, the game loop and the ending.
+// Hollowmere: boot, menus, the lobby by the fire, the game loop and the way out.
 
 import * as THREE from 'three';
 import { Renderer, QUALITY, guessQuality } from './render.js';
@@ -8,22 +8,31 @@ import { Puzzles } from './puzzles.js';
 import { Player, Avatar } from './player.js';
 import { Story, CHAPTERS, CHARACTERS_INFO, objectiveFor, TAPES } from './story.js';
 import { audio } from './audio.js';
-import { OnlineNet, LocalNet } from './net.js';
+import { OnlineNet, PeerNet, BotNet, hasServer } from './net.js';
 import { Voice } from './voice.js';
+import { BotBrain } from './bot.js';
+import { loadCharacterAsset, CharacterRig } from './characters.js';
+import { RadioPad } from './radiopad.js';
 import { makeSolution } from '../shared/logic.js';
 
 const $ = (id) => document.getElementById(id);
 const OTHER = { mira: 'theo', theo: 'mira' };
+const NAME = (c) => CHARACTERS_INFO[c]?.short || c;
 
 // ---------- settings ----------
 
-const DEFAULTS = { quality: guessQuality(), sens: 1, fov: 72, master: 0.9, music: 0.55, voice: 1, tts: true, invert: false, name: '' };
+const DEFAULTS = { quality: guessQuality(), sens: 1, fov: 72, master: 0.9, music: 0.55, voice: 1, text: 1, fps: true, invert: false, name: '' };
 const settings = { ...DEFAULTS, ...JSON.parse(localStorage.getItem('hollowmere.settings') || '{}') };
+delete settings.tts;
 const params = new URLSearchParams(location.search);
 if (params.get('quality') && QUALITY[params.get('quality')]) settings.quality = params.get('quality');
 function saveSettings() {
   localStorage.setItem('hollowmere.settings', JSON.stringify(settings));
 }
+function applyTextSize() {
+  document.documentElement.style.setProperty('--subsize', String(settings.text || 1));
+}
+applyTextSize();
 
 // ---------- ui helpers ----------
 
@@ -39,17 +48,20 @@ let toastTimer = 0;
 const ui = {
   subtitle(who, text, radio) {
     const el = $('subtitle');
+    game.speaking = who || null;
     if (!who) {
       el.classList.remove('show');
       return;
     }
-    $('sub-who').textContent = who;
+    const w = $('sub-who');
+    w.textContent = who;
+    w.className = 'who ' + (/^mira/i.test(who) ? 'mira' : /^theo/i.test(who) ? 'theo' : '');
     $('sub-text').textContent = text;
     el.classList.toggle('radio', !!radio);
     el.classList.add('show');
     if (radio) radioLed('rx', 400);
   },
-  toast(text, ms = 3800) {
+  toast(text, ms = 4200) {
     const el = $('toast');
     el.textContent = text;
     el.classList.add('show');
@@ -69,7 +81,7 @@ function radioLed(kind, ms = 0) {
 
 function radioLog(who, text, cls) {
   const li = document.createElement('li');
-  li.className = cls || who?.toLowerCase() || '';
+  li.className = cls || '';
   if (who) {
     const b = document.createElement('b');
     b.textContent = who;
@@ -79,12 +91,12 @@ function radioLog(who, text, cls) {
   const log = $('radio-log');
   log.append(li);
   while (log.children.length > 6) log.firstChild.remove();
-  setTimeout(() => li.classList.add('old'), 20000);
+  setTimeout(() => li.classList.add('old'), 25000);
 }
 
 // ---------- engine ----------
 
-let R; // Renderer
+let R;
 let scene;
 let camera;
 let world;
@@ -92,36 +104,44 @@ let puzzles;
 let player;
 let story;
 let clock;
+let pad;
 
 const game = {
-  mode: 'menu', // menu | lobby | playing | ending
+  mode: 'menu', // menu | lobby | playing | ending | restarting
   net: null,
   voice: null,
+  bot: null,
   myId: null,
   lobby: null,
+  lobbyCode: '',
   character: 'mira',
-  solo: false,
   view: null,
   avatar: null,
-  soloPoses: {},
+  avatars: {},
+  rigs: {},
   chapter: 1,
   chapterTime: 0,
   hintShown: false,
   startedAt: 0,
   docOpen: false,
   chatOpen: false,
-  wantLock: false,
   partnerTalking: false,
+  partnerLineT: 0,
+  speaking: null,
+  outside: false,
   ending: null,
   poseTimer: 0,
   hover: null,
+  server: null, // does a Hollowmere server serve this page? (decided at boot)
 };
 
 async function boot() {
   setTextureResolution(QUALITY[settings.quality].textures);
+  const serverCheck = hasServer().then((v) => (game.server = v));
   const lines = ['Lighting the lamps', 'Polishing the brass', 'Laying the floorboards', 'Hanging the wallpaper', 'Tuning the pipes', 'Winding the clocks'];
-  const lib = await buildTextureLibrary((p, name) => {
-    $('loading-bar').style.width = `${Math.round(p * 70)}%`;
+  const charLoad = loadCharacterAsset();
+  const lib = await buildTextureLibrary((p) => {
+    $('loading-bar').style.width = `${Math.round(p * 60)}%`;
     $('loading-line').textContent = lines[Math.min(lines.length - 1, Math.floor(p * lines.length))];
   });
 
@@ -134,15 +154,17 @@ async function boot() {
   $('loading-line').textContent = 'Building the house';
   await tick();
   world = new World(scene, lib, R.q).build();
-  $('loading-bar').style.width = '82%';
+  world.moonBase0 = world.moonBase;
+  $('loading-bar').style.width = '72%';
+  $('loading-line').textContent = 'Waking Mira and Theo';
+  await charLoad;
   await tick();
 
-  story = new Story({ ui, settings, character: () => game.character });
+  story = new Story({ ui, character: () => game.character });
   story.onHeard = () => updateJournal();
   puzzles = new Puzzles(world, {
     send: (a) => game.net && game.net.send({ t: 'action', a }),
     character: () => game.character,
-    solo: () => game.solo,
     showDoc,
     story,
     toast: (t) => ui.toast(t),
@@ -156,16 +178,40 @@ async function boot() {
   player = new Player(camera, world);
   player.sensitivity = settings.sens;
   player.invertY = settings.invert;
+  player.setCharacter('mira');
+
+  // The two siblings for the lobby and the last scene; the partner avatars for play.
+  for (const c of ['mira', 'theo']) {
+    const rig = new CharacterRig(c);
+    scene.add(rig.root);
+    rig.root.visible = false;
+    game.rigs[c] = rig;
+    getAvatar(c);
+  }
+  // A soft key light for the faces in the lobby and the last scene (off the rest of the time).
+  game.key = new THREE.PointLight(0xffd6a8, 0, 7, 1.6);
+  scene.add(game.key);
+  pad = new RadioPad($('radio-pad'), { send: (text) => sendChat(text, true) });
 
   makeEnvironment();
   R.buildComposer(scene, camera);
-  $('loading-bar').style.width = '92%';
+  $('loading-bar').style.width = '86%';
   $('loading-line').textContent = 'Warming the shaders';
   await tick();
-  // Compile everything once (all zones visible) so the first frames do not hitch.
+  // Compile everything once (all zones, both people) so the first frames do not hitch.
   world.setVisibleZones(['mira', 'theo', 'cons']);
-  R.renderer.compile(scene, camera);
+  for (const c of ['mira', 'theo']) {
+    game.rigs[c].root.visible = true;
+    game.avatars[c].g.visible = true;
+  }
+  player.view.root.visible = true;
+  await (R.renderer.compileAsync ? R.renderer.compileAsync(scene, camera) : R.renderer.compile(scene, camera));
+  for (const c of ['mira', 'theo']) {
+    game.rigs[c].root.visible = false;
+    game.avatars[c].g.visible = false;
+  }
   $('loading-bar').style.width = '100%';
+  await serverCheck;
 
   clock = new THREE.Timer();
   clock.connect?.(document);
@@ -184,8 +230,7 @@ function tick() {
 /** A dim, warm reflection environment: a dark room with a few lamp-coloured panels. */
 function makeEnvironment() {
   const env = new THREE.Scene();
-  const room = new THREE.Mesh(new THREE.BoxGeometry(20, 8, 20), new THREE.MeshBasicMaterial({ color: 0x1a120c, side: THREE.BackSide }));
-  env.add(room);
+  env.add(new THREE.Mesh(new THREE.BoxGeometry(20, 8, 20), new THREE.MeshBasicMaterial({ color: 0x1a120c, side: THREE.BackSide })));
   const panel = (color, w, h, x, y, z, ry) => {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide }));
     m.position.set(x, y, z);
@@ -205,24 +250,28 @@ function makeEnvironment() {
   pm.dispose();
 }
 
-// ---------- menu & lobby ----------
+function getAvatar(c) {
+  if (!game.avatars[c]) game.avatars[c] = new Avatar(scene, c);
+  return game.avatars[c];
+}
 
+// ---------- title menu ----------
+
+const cellar = (h) => ROOMS.workshop.y + h;
 const MENU_SHOTS = [
   { from: [-4.2, 1.55, 4.2], to: [-3.6, 1.6, 2.6], look: [-9, 1.1, -5], zones: ['mira', 'cons'] },
   { from: [10.8, 1.7, 5.8], to: [9.6, 2.0, 4.0], look: [4.8, 2.2, -1.5], zones: ['mira', 'cons'] },
   { from: [-17.2, 1.5, 3.6], to: [-18.0, 1.6, 2.4], look: [-21, 1.0, -4.4], zones: ['mira', 'cons'] },
-  { from: [23.4, CELLAR_HEIGHT(1.55), 4.4], to: [22.6, CELLAR_HEIGHT(1.6), 3.4], look: [18.3, CELLAR_HEIGHT(1.4), 5.8], zones: ['theo'] },
+  { from: [25.5, 1.5, 4.6], to: [23.4, 1.8, 3.2], look: [12.5, 2.4, -0.5], zones: ['cons'] },
+  { from: [23.4, cellar(1.55), 4.4], to: [22.6, cellar(1.6), 3.4], look: [18.3, cellar(1.4), 5.8], zones: ['theo'] },
 ];
-function CELLAR_HEIGHT(h) {
-  return ROOMS.workshop.y + h;
-}
 
 function enterMenu() {
   game.mode = 'menu';
   game.menuT = 0;
   game.menuShot = 0;
   world.setPower(true, true);
-  world.setVisibleZones(['mira', 'cons', 'theo']);
+  showRigs(false);
   only('menu');
   $('hud').classList.remove('show');
   if (params.get('join')) {
@@ -234,7 +283,7 @@ function enterMenu() {
 
 function menuCamera(dt) {
   game.menuT += dt;
-  const dur = 14;
+  const dur = 13;
   if (game.menuT > dur) {
     game.menuT = 0;
     game.menuShot = (game.menuShot + 1) % MENU_SHOTS.length;
@@ -245,8 +294,7 @@ function menuCamera(dt) {
   const e = t * t * (3 - 2 * t);
   camera.position.set(...s.from).lerp(new THREE.Vector3(...s.to), e);
   camera.lookAt(...s.look);
-  const fade = Math.max(0, 1 - game.menuT / 1.2, (game.menuT - (dur - 1.2)) / 1.2);
-  return Math.min(1, fade);
+  return Math.min(1, Math.max(0, 1 - game.menuT / 1.2, (game.menuT - (dur - 1.2)) / 1.2));
 }
 
 function bindMenus() {
@@ -254,11 +302,11 @@ function bindMenus() {
     b.addEventListener('click', () => {
       audio.init();
       const a = b.dataset.action;
-      if (a === 'host') startOnline('host');
+      if (a === 'friend') startOnline('host');
       else if (a === 'join') {
         $('join-form').classList.toggle('hidden');
         $('join-code').focus();
-      } else if (a === 'solo') startSolo();
+      } else if (a === 'bot') startBot();
       else if (a === 'settings') openSettings();
       else if (a === 'how') show('how');
     }),
@@ -268,41 +316,37 @@ function bindMenus() {
     audio.init();
     startOnline('join', $('join-code').value.trim().toUpperCase());
   });
+  $('join-code').addEventListener('input', (e) => (e.target.value = e.target.value.toUpperCase().replace(/[^A-Z]/g, '')));
   $('player-name').addEventListener('change', () => {
     settings.name = $('player-name').value.trim();
     saveSettings();
   });
   $('how-close').addEventListener('click', () => show('how', false));
   $('copy-link').addEventListener('click', async () => {
-    const url = `${location.origin}${location.pathname}?join=${game.lobbyCode}`;
+    const q = new URLSearchParams({ join: game.lobbyCode });
+    if (params.get('peer')) q.set('peer', params.get('peer'));
+    const url = `${location.origin}${location.pathname}?${q}`;
     try {
       await navigator.clipboard.writeText(url);
-      $('copy-link').textContent = 'Link copied';
+      $('copy-link').textContent = 'Copied';
     } catch {
       $('copy-link').textContent = url;
     }
     setTimeout(() => ($('copy-link').textContent = 'Copy invite link'), 2500);
   });
-  document.querySelectorAll('.card').forEach((c) =>
-    c.addEventListener('click', () => {
-      audio.click();
-      game.net?.send({ t: 'pick', character: c.dataset.character });
-    }),
-  );
+  document.querySelectorAll('.pick').forEach((c) => c.addEventListener('click', () => pick(c.dataset.character)));
   for (const c of ['mira', 'theo']) {
-    const card = document.querySelector(`.card[data-character="${c}"]`);
-    const info = CHARACTERS_INFO[c];
-    card.querySelector('.role').textContent = info.role;
-    card.querySelector('.start').textContent = info.start;
-    card.querySelector('.traits').innerHTML = info.traits.map((t) => `<li>${t}</li>`).join('');
+    const el = document.querySelector(`.pick[data-character="${c}"]`);
+    el.querySelector('.role').textContent = CHARACTERS_INFO[c].traits[0];
+    el.querySelector('.where').textContent = CHARACTERS_INFO[c].start;
   }
   $('ready-btn').addEventListener('click', () => {
     const me = game.lobby?.players.find((p) => p.id === game.myId);
+    audio.click();
     game.net?.send({ t: 'ready', ready: !(me && me.ready) });
   });
   $('lobby-leave').addEventListener('click', leaveGame);
 
-  // Settings
   $('settings-close').addEventListener('click', closeSettings);
   $('pause-resume').addEventListener('click', resume);
   $('pause-settings').addEventListener('click', openSettings);
@@ -320,23 +364,20 @@ function bindMenus() {
   $('radio-form').addEventListener('submit', (e) => {
     e.preventDefault();
     const text = $('radio-text').value.trim();
-    if (text) {
-      if (game.solo) radioLog(CHARACTERS_INFO[game.character].short, text, game.character);
-      else game.net.send({ t: 'chat', text });
-      audio.squelch(true);
-    }
-    closeChat();
+    if (text) sendChat(text, true);
+    else closeChat();
   });
 }
 
 function openSettings() {
   $('set-quality').value = settings.quality;
+  $('set-text').value = String(settings.text || 1);
   $('set-sens').value = settings.sens;
   $('set-fov').value = settings.fov;
   $('set-master').value = settings.master;
   $('set-music').value = settings.music;
   $('set-voice').value = settings.voice;
-  $('set-tts').checked = settings.tts;
+  $('set-fps').checked = settings.fps;
   $('set-invert').checked = settings.invert;
   show('settings');
 }
@@ -346,15 +387,17 @@ function closeSettings() {
   const qualityChanged = q !== settings.quality;
   Object.assign(settings, {
     quality: q,
+    text: +$('set-text').value,
     sens: +$('set-sens').value,
     fov: +$('set-fov').value,
     master: +$('set-master').value,
     music: +$('set-music').value,
     voice: +$('set-voice').value,
-    tts: $('set-tts').checked,
+    fps: $('set-fps').checked,
     invert: $('set-invert').checked,
   });
   saveSettings();
+  applyTextSize();
   player.sensitivity = settings.sens;
   player.invertY = settings.invert;
   camera.fov = settings.fov;
@@ -362,48 +405,53 @@ function closeSettings() {
   audio.setVolume('master', settings.master);
   audio.setVolume('music', settings.music);
   audio.setVolume('voice', settings.voice);
-  if (!settings.tts && 'speechSynthesis' in window) speechSynthesis.cancel();
+  if (!settings.fps && R.scale < 1) R.setScale(1);
   show('settings', false);
   if (qualityChanged) {
     if (game.mode === 'menu') location.reload();
-    else ui.toast('Graphics quality will change the next time you open Hollowmere.');
+    else ui.toast('The new graphics setting applies the next time you open Hollowmere.');
   }
 }
+
+// ---------- starting a game ----------
 
 async function startOnline(kind, code) {
   $('menu-error').textContent = '';
   const name = $('player-name').value.trim() || settings.name || '';
-  const net = new OnlineNet();
+  if (kind === 'join' && !/^[A-Z]{4}$/.test(code || '')) {
+    $('menu-error').textContent = 'House codes are four letters.';
+    return;
+  }
+  // The Node server runs games itself; on a static host the host's browser does (peer to peer).
+  const net = game.server ? new OnlineNet() : new PeerNet();
+  $('menu-error').textContent = kind === 'host' ? 'Opening the house…' : 'Knocking…';
   try {
     await net.connect();
   } catch (err) {
-    $('menu-error').textContent = `${err.message} You can still play alone.`;
+    $('menu-error').textContent = `${err.message} You can still play with a companion.`;
     return;
   }
-  attachNet(net, false);
+  attachNet(net);
   if (kind === 'host') net.send({ t: 'create', name });
-  else {
-    if (!/^[A-Z]{4}$/.test(code || '')) {
-      $('menu-error').textContent = 'House codes are four letters.';
-      net.close();
-      return;
-    }
-    net.send({ t: 'join', code, name });
-  }
+  else net.send({ t: 'join', code, name });
 }
 
-function startSolo() {
-  const net = new LocalNet();
-  attachNet(net, true);
+function startBot() {
+  $('menu-error').textContent = '';
+  const net = new BotNet();
+  const brain = new BotBrain({ world });
+  net.attach(brain);
+  attachNet(net);
+  game.bot = brain;
   net.send({ t: 'create', name: settings.name || 'You' });
-  net.send({ t: 'ready', ready: true });
 }
 
-function attachNet(net, solo) {
+function attachNet(net) {
   if (game.net) game.net.close();
   game.net = net;
-  game.solo = solo;
-  game.voice = new Voice(net, { onState: (s) => updatePartnerLabel(s) });
+  game.bot = null;
+  game.lobby = null;
+  game.voice = net.online ? new Voice(net, { onState: () => updatePartnerLabel() }) : null;
   net.on(onMessage);
 }
 
@@ -415,43 +463,117 @@ function leaveGame() {
   game.voice?.setTalking(false);
   game.voice?.stop();
   game.net = null;
+  game.voice = null;
+  game.bot = null;
   game.view = null;
+  game.lobby = null;
   story.stopAll();
   audio.stopAllLoops();
   audio.stopScore();
-  if (game.avatar) {
-    scene.remove(game.avatar.g);
-    game.avatar = null;
-  }
+  if (game.avatar) game.avatar.g.visible = false;
+  game.avatar = null;
+  resetEnding();
   document.exitPointerLock?.();
+  closeChat(false);
   player.enabled = false;
   player.toggleTorch(false);
   $('radio-log').innerHTML = '';
+  history.replaceState(null, '', location.pathname + (params.get('peer') ? `?peer=${params.get('peer')}` : ''));
+  params.delete('join');
   enterMenu();
+}
+
+// ---------- the lobby: two people by the library fire ----------
+
+const LOBBY = {
+  cam: new THREE.Vector3(-9, 1.38, 0.6),
+  look: new THREE.Vector3(-9, 1.02, -3.4),
+  at: { mira: new THREE.Vector3(-10.25, 0, -3.25), theo: new THREE.Vector3(-7.75, 0, -3.25) },
+  turn: { mira: 0.32, theo: -0.32 },
+};
+
+function showRigs(on) {
+  for (const c of ['mira', 'theo']) game.rigs[c].root.visible = on;
+  if (!on && game.key) game.key.intensity = 0;
+}
+
+function enterLobby() {
+  game.mode = 'lobby';
+  only('lobby');
+  $('hud').classList.remove('show');
+  world.setVisibleZones(['mira']);
+  world.setPower(true, true);
+  for (const c of ['mira', 'theo']) {
+    const r = game.rigs[c].root;
+    r.position.copy(LOBBY.at[c]);
+    const g = world.groundAt(r.position.x, r.position.z, 0.5);
+    if (g.y > -Infinity) r.position.y = g.y;
+    r.rotation.set(0, LOBBY.turn[c], 0);
+  }
+  showRigs(true);
+  game.key.position.set(-9, 2.1, -1.2);
+  game.key.intensity = 2.2;
+  game.hello = { mira: 0, theo: 0 };
+  const bot = game.net?.kind === 'bot';
+  $('code-box').classList.toggle('hidden', bot);
+  $('lobby-sub').textContent = bot ? 'Click Mira or Theo. Your companion plays the other.' : 'Click Mira or Theo. Your friend plays the other.';
+  R.fadeKick = 1;
+  renderLobby();
+}
+
+function pick(c) {
+  if (game.mode !== 'lobby' || !game.net) return;
+  audio.click();
+  game.net.send({ t: 'pick', character: c });
+}
+
+function lobbyCamera(dt) {
+  camera.position.copy(LOBBY.cam);
+  camera.lookAt(LOBBY.look);
+  for (const c of ['mira', 'theo']) {
+    game.hello[c] = Math.max(0, game.hello[c] - dt);
+    game.rigs[c].update(dt, { speed: 0, talking: game.hello[c] > 0, torch: false, pitch: game.hello[c] > 0 ? 0.05 : -0.05 });
+  }
+  // Labels sit under each sibling's feet.
+  const v = new THREE.Vector3();
+  for (const c of ['mira', 'theo']) {
+    v.copy(game.rigs[c].root.position);
+    v.y -= 0.02;
+    v.project(camera);
+    const el = document.querySelector(`.pick[data-character="${c}"]`);
+    el.style.left = `${((v.x + 1) / 2) * innerWidth}px`;
+    el.style.top = `${Math.min(innerHeight - 230, ((1 - v.y) / 2) * innerHeight)}px`;
+  }
 }
 
 function renderLobby() {
   const L = game.lobby;
-  if (!L) return;
-  only('lobby');
+  if (!L || game.mode !== 'lobby') return;
+  const bot = game.net?.kind === 'bot';
   $('room-code').textContent = game.lobbyCode || '----';
   const me = L.players.find((p) => p.id === game.myId);
   const other = L.players.find((p) => p.id !== game.myId);
   for (const c of ['mira', 'theo']) {
-    const card = document.querySelector(`.card[data-character="${c}"]`);
-    card.classList.toggle('mine', me?.character === c);
-    card.classList.toggle('theirs', other?.character === c);
+    const el = document.querySelector(`.pick[data-character="${c}"]`);
+    el.classList.toggle('mine', me?.character === c);
+    el.classList.toggle('theirs', other?.character === c);
     const owner = L.players.find((p) => p.character === c);
-    card.querySelector('.taken').textContent = owner ? `${owner.id === game.myId ? 'You' : owner.name}${owner.ready ? ' · ready' : ''}` : 'Free';
+    let who = '';
+    if (owner?.id === game.myId) who = 'You';
+    else if (owner) who = bot ? 'Your companion' : owner.name;
+    el.querySelector('.taken').textContent = owner ? `${who}${owner.ready && !bot ? ' · ready' : ''}` : '';
+    if (owner && game.lastOwner?.[c] !== owner.id) game.hello[c] = 1.4;
   }
+  game.lastOwner = { mira: L.players.find((p) => p.character === 'mira')?.id, theo: L.players.find((p) => p.character === 'theo')?.id };
   $('ready-btn').classList.toggle('on', !!me?.ready);
-  $('ready-btn').textContent = me?.ready ? 'Ready ✓' : "I'm ready";
-  $('ready-btn').disabled = !me?.character;
+  $('ready-btn').textContent = bot ? 'Begin' : me?.ready ? 'Ready ✓' : 'Ready';
+  $('ready-btn').disabled = !me?.character || (bot && !other?.character);
   let status;
-  if (!other) status = 'Waiting for someone to knock… Share the house code.';
-  else if (!me?.character || !other.character) status = `${other.name} is here. Each of you pick a sibling.`;
-  else if (!me.ready) status = `${other.name} will play ${CHARACTERS_INFO[other.character].short}. Ready when you are.`;
-  else if (!other.ready) status = `Waiting for ${other.name}…`;
+  if (bot) status = me?.character ? `You are ${NAME(me.character)}. Your companion plays ${NAME(OTHER[me.character])}.` : 'Pick who you want to be.';
+  else if (!other) status = 'Waiting for your friend. Send them the house code or the invite link.';
+  else if (!me?.character || !other.character) status = `${other.name} is here. Pick a sibling each.`;
+  else if (!me.ready) status = `${other.name} plays ${NAME(other.character)}. Press Ready when you are.`;
+  else if (!other.ready) status = `Waiting for ${other.name} to press Ready…`;
   else status = 'Opening the door…';
   $('lobby-status').textContent = status;
 }
@@ -463,38 +585,32 @@ function onMessage(m) {
     case 'joined':
       game.myId = m.id;
       game.lobbyCode = m.code;
-      if (!game.solo) {
-        game.mode = 'lobby';
-        history.replaceState(null, '', location.pathname);
+      $('menu-error').textContent = '';
+      if (game.mode === 'menu') {
+        history.replaceState(null, '', location.pathname + (params.get('peer') ? `?peer=${params.get('peer')}` : ''));
+        enterLobby();
       }
       break;
     case 'lobby':
       game.lobby = m.lobby;
-      if (game.mode === 'lobby') renderLobby();
+      renderLobby();
       break;
     case 'start':
       startGame(m.s);
       break;
     case 'state':
-      if (game.mode === 'lobby' && m.s.phase !== 'lobby') startGame(m.s);
+      if ((game.mode === 'lobby' || game.mode === 'restarting') && m.s.phase !== 'lobby') startGame(m.s);
       else onState(m.s);
       break;
     case 'event':
       onEvent(m.e, m.by === game.myId);
       break;
     case 'pose':
-      if (game.avatar && !game.solo) game.avatar.setPose(m.p);
+      if (game.avatar) game.avatar.setPose(m.p);
       break;
-    case 'chat': {
-      const who = m.from === 'mira' || m.from === 'theo' ? CHARACTERS_INFO[m.from].short : m.name;
-      radioLog(who, m.text, m.from);
-      if (m.id !== game.myId) {
-        audio.squelch(true);
-        radioLed('rx', 600);
-        player.view.recv = 1;
-      }
+    case 'chat':
+      onChat(m);
       break;
-    }
     case 'ptt':
       game.partnerTalking = m.on;
       if (game.avatar) game.avatar.talking = m.on;
@@ -508,25 +624,26 @@ function onMessage(m) {
       break;
     case 'peer-left':
       if (game.mode === 'playing' || game.mode === 'ending') {
-        radioLog(null, 'Static. Your partner’s radio went silent (they left the game).', 'sys');
-        ui.toast('Your partner left. Their side of the house is waiting for someone new; share the code again.', 6000);
+        radioLog(null, 'Static. Your partner’s radio went quiet: they left the game.', 'sys');
+        ui.toast('Your partner left. Share the house code again and someone can take their place.', 6000);
       }
-      if (game.avatar) game.avatar.g.visible = false;
+      if (game.avatar) {
+        game.avatar.g.visible = false;
+        game.avatar.has = false;
+      }
       break;
     case 'error':
-      $('menu-error').textContent = m.msg;
       if (game.mode !== 'playing') {
         game.net?.close();
         game.net = null;
         enterMenu();
-        $('menu-error').textContent = m.msg;
       }
+      $('menu-error').textContent = m.msg;
       break;
     case 'disconnected':
-      if (game.mode === 'playing' || game.mode === 'lobby') {
-        ui.toast('Lost the connection to the house.', 6000);
+      if (game.mode !== 'menu') {
         leaveGame();
-        $('menu-error').textContent = 'The connection to the server was lost.';
+        $('menu-error').textContent = 'The connection to the other player was lost.';
       }
       break;
     default:
@@ -534,43 +651,71 @@ function onMessage(m) {
   }
 }
 
+function onChat(m) {
+  const mine = m.id === game.myId;
+  const who = mine ? 'You' : m.from === 'mira' || m.from === 'theo' ? NAME(m.from) : m.name;
+  radioLog(who, m.text, m.from === 'mira' || m.from === 'theo' ? m.from : '');
+  if (mine) return;
+  audio.squelch(true);
+  setTimeout(() => audio.squelch(false), 220);
+  radioLed('rx', 700);
+  player.view.recv = 1;
+  setTimeout(() => (player.view.recv = game.partnerTalking ? 1 : 0), 900);
+  // Also as a subtitle, unless Elias is speaking: then it waits in the radio log.
+  if (!story.busy && game.mode === 'playing') {
+    ui.subtitle(`${who}, on the radio`, m.text, true);
+    game.partnerLineT = Math.max(2.8, 1.2 + m.text.length / 13);
+  }
+}
+
+function sendChat(text, close) {
+  if (!game.net || !text) return;
+  game.net.send({ t: 'ptt', on: true });
+  game.net.send({ t: 'chat', text });
+  setTimeout(() => game.net?.send({ t: 'ptt', on: false }), 1300);
+  audio.squelch(true);
+  setTimeout(() => audio.squelch(false), 200);
+  player.view.talk = 1;
+  setTimeout(() => (player.view.talk = 0), 1300);
+  radioLed('tx', 1300);
+  if (close) closeChat();
+}
+
 function updatePartnerLabel() {
-  const other = OTHER[game.character];
-  let t = '';
-  if (game.solo) t = 'Solo';
-  else if (game.partnerTalking) t = `${CHARACTERS_INFO[other].short} is talking`;
-  else if (game.voice?.status === 'connected') t = `${CHARACTERS_INFO[other].short} · voice ready`;
-  else t = `${CHARACTERS_INFO[other].short} · text only until someone talks`;
+  const other = NAME(OTHER[game.character]);
+  let t;
+  if (game.net?.kind === 'bot') t = game.partnerTalking ? `${other} is talking` : `${other} · companion`;
+  else if (game.partnerTalking) t = `${other} is talking`;
+  else if (game.voice?.status === 'connected') t = `${other} · voice on`;
+  else t = `${other} · text until someone talks`;
   $('radio-partner').textContent = t;
 }
 
 // ---------- game ----------
 
 function startGame(view) {
-  const restart = game.mode === 'ending' || game.mode === 'playing';
+  const restart = game.mode === 'restarting';
   game.mode = 'playing';
   game.view = view;
   game.chapter = view.puzzles.chapter;
   game.chapterTime = 0;
   game.hintShown = false;
   game.startedAt = performance.now();
-  game.ending = null;
+  game.outside = false;
   story.heard.clear();
+  showRigs(false);
+  resetEnding();
   const me = game.lobby?.players.find((p) => p.id === game.myId);
-  game.character = game.solo ? 'mira' : me?.character || 'mira';
+  game.character = me?.character || 'mira';
   player.setCharacter(game.character);
 
   puzzles.setSolution(view.solution);
   puzzles.applyState(view, true);
-  world.sky.material.uniforms.uDawn.value = 0;
-  world.moonBase = 0.55;
 
-  // Partner avatar (in solo: the sibling you are not playing right now).
-  if (game.avatar) scene.remove(game.avatar.g);
-  game.avatar = new Avatar(scene, OTHER[game.character]);
-  game.soloPoses = {};
-  for (const c of ['mira', 'theo']) game.soloPoses[c] = { pos: SPAWNS[c].pos.clone(), yaw: SPAWNS[c].yaw, pitch: -0.05, torch: c === 'theo' };
-  if (game.solo) placeSoloAvatar();
+  if (game.avatar) game.avatar.g.visible = false;
+  game.avatar = getAvatar(OTHER[game.character]);
+  game.avatar.has = false;
+  game.avatar.talking = false;
 
   player.spawn(SPAWNS[game.character].pos, SPAWNS[game.character].yaw);
   player.toggleTorch(game.character === 'theo');
@@ -580,10 +725,9 @@ function startGame(view) {
   only();
   $('hud').classList.add('show');
   $('hud').classList.remove('cinematic');
-  $('swap-hint').classList.toggle('hidden', !game.solo);
-  $('radio-help').innerHTML = game.solo ? 'Solo game · <kbd>Tab</kbd> switches sibling · <kbd>Enter</kbd> notes' : 'Hold <kbd>V</kbd> to talk · <kbd>Enter</kbd> to type';
-  $('radio-label').textContent = 'Radio · channel 7';
-  updateSwapHint();
+  $('objective').style.opacity = '';
+  const bot = game.net?.kind === 'bot';
+  $('radio-help').innerHTML = bot ? '<kbd>Enter</kbd> radio: type, or use the reply buttons' : 'Hold <kbd>V</kbd> to talk · <kbd>Enter</kbd> radio';
   updatePartnerLabel();
   updateObjective(true);
   updateJournal();
@@ -600,7 +744,7 @@ function startGame(view) {
   if (view.puzzles.solved.fuses) audio.loop('hum', 'hum', new THREE.Vector3(31.5, -2.8, -2.3), 0.05);
   audio.startScore('house');
 
-  if (!game.solo && game.voice && game.lobby) {
+  if (game.voice && game.lobby) {
     const other = game.lobby.players.find((p) => p.id !== game.myId);
     // Keep a working connection across restarts; only (re)connect for a new partner.
     const v = game.voice;
@@ -611,53 +755,15 @@ function startGame(view) {
   showChapter(game.chapter, () => {
     if (!restart || game.chapter === 1) story.broadcast('intro');
   });
-  if (game.solo) radioLog(null, 'Playing alone: press Tab to switch between Mira and Theo.', 'sys');
-  else radioLog(null, `You are ${CHARACTERS_INFO[game.character].short}. Hold V to talk to your ${game.character === 'mira' ? 'brother' : 'sister'}.`, 'sys');
+  const sib = game.character === 'mira' ? 'brother' : 'sister';
+  if (bot) radioLog(null, `You are ${NAME(game.character)}. Your ${sib} ${NAME(OTHER[game.character])} is on the radio. Press Enter to answer.`, 'sys');
+  else radioLog(null, `You are ${NAME(game.character)}. Hold V to talk to your ${sib}, or press Enter to type.`, 'sys');
   askLock();
-}
-
-function placeSoloAvatar() {
-  const o = OTHER[game.character];
-  const p = game.soloPoses[o];
-  game.avatar.has = false;
-  game.avatar.setPose([p.pos.x, p.pos.y, p.pos.z, p.yaw, p.pitch, p.torch ? 1 : 0]);
-  game.avatar.g.visible = true;
-}
-
-function swapSibling() {
-  if (!game.solo || game.mode !== 'playing') return;
-  const cur = game.character;
-  game.soloPoses[cur] = { pos: player.pos.clone(), yaw: player.yaw, pitch: player.pitch, torch: player.torchOn };
-  const next = OTHER[cur];
-  game.character = next;
-  player.setCharacter(next);
-  const p = game.soloPoses[next];
-  player.spawn(p.pos, p.yaw);
-  player.pos.y = p.pos.y;
-  player.pitch = p.pitch;
-  player.torchOn = p.torch;
-  scene.remove(game.avatar.g);
-  game.avatar = new Avatar(scene, cur);
-  placeSoloAvatar();
-  updateZones();
-  updateObjective(true);
-  updateSwapHint();
-  ui.toast(`You are now ${CHARACTERS_INFO[next].short}.`, 1800);
-  audio.staticBurst(0.25, 0.06);
-  R.fadeKick = 0.6;
-}
-
-function updateSwapHint() {
-  $('swap-name').textContent = CHARACTERS_INFO[OTHER[game.character]].short;
 }
 
 function updateZones() {
   const S = game.view?.puzzles.solved || {};
-  let zones;
-  if (S.valves) zones = ['mira', 'theo', 'cons'];
-  else zones = [game.character, 'cons'];
-  world.setVisibleZones(zones);
-  if (game.avatar) game.avatar.g.visible = game.avatar.has && (S.valves || game.solo);
+  world.setVisibleZones(S.valves ? ['mira', 'theo', 'cons'] : [game.character, 'cons']);
 }
 
 function onState(view) {
@@ -672,14 +778,12 @@ function onState(view) {
 
 function onEvent(e, mine) {
   puzzles.onEvent(e, mine);
+  const partner = NAME(OTHER[game.character]);
   if (e.name === 'solved') {
     audio.solved();
     radioLed('rx', 1500);
-    if (e.puzzle === 'levers') {
-      beginEnding();
-      return;
-    }
-    const next = { fuses: 2, glyphs: 3, melody: 4, valves: 5 }[e.puzzle];
+    if (e.puzzle === 'escape') return beginEnding();
+    const next = { fuses: 2, glyphs: 3, melody: 4, valves: 5, levers: 6 }[e.puzzle];
     story.broadcast(e.puzzle, () => {
       if (game.mode === 'playing') showChapter(next);
     });
@@ -687,19 +791,22 @@ function onEvent(e, mine) {
     game.chapterTime = 0;
     game.hintShown = false;
     updateObjective(true);
+    if (game.mode === 'playing' && !$('radio-open').classList.contains('hidden')) pad.build(game.chapter, game.character, OTHER[game.character]);
     if (e.puzzle === 'fuses') ui.toast('The power is back. Somewhere a door unlocks.');
     if (e.puzzle === 'valves') ui.toast('A bookcase grinds open upstairs. A gate swings wide below.', 5000);
+    if (e.puzzle === 'levers') ui.toast('The garden door at the end of the conservatory swings open.', 6000);
   } else if (e.name === 'glyphWrong') {
     ui.toast('The lock shudders. Not that combination.');
   } else if (e.name === 'melodyWrong') {
-    if (game.character === 'theo' || game.solo) ui.toast('A sour note. The lamps go dark: start the song again.');
+    if (game.character === 'theo') ui.toast('A sour note. The lamps go dark: start the song again.');
   } else if (e.name === 'leverMiss') {
-    if (e.who === game.character || game.solo) ui.toast('The lever springs back. Pull them together, within a second.');
-  } else if (e.name === 'lever' && !mine && !game.solo) {
-    ui.toast(`${CHARACTERS_INFO[e.who].short} pulled their lever!`, 1500);
+    if (e.who === game.character) ui.toast('The lever springs back. Pull them together, within a second.');
+  } else if (e.name === 'lever' && !mine && e.who !== game.character) {
+    ui.toast(`${partner} pulled their lever!`, 1500);
+  } else if (e.name === 'outside' && e.who !== game.character) {
+    ui.toast(e.on ? `${partner} is outside in the garden. Go and join them.` : `${partner} went back inside.`, 4000);
   } else if (e.name === 'restarted') {
-    // The new state arrives right after; startGame runs from 'state' via mode switch.
-    game.mode = 'lobby';
+    game.mode = 'restarting';
   }
 }
 
@@ -722,7 +829,7 @@ function showChapter(n, after) {
 function updateObjective(flash) {
   const o = objectiveFor(game.chapter, game.character);
   const c = CHAPTERS[game.chapter];
-  $('obj-chap').textContent = c ? `${c.num} · ${CHARACTERS_INFO[game.character].short}` : CHARACTERS_INFO[game.character].short;
+  $('obj-chap').textContent = c ? `${c.num} · you are ${NAME(game.character)}` : NAME(game.character);
   $('obj-title').textContent = o.title;
   $('obj-text').textContent = o.text;
   $('obj-hint').textContent = o.hint;
@@ -743,10 +850,11 @@ function updateJournal() {
     [3, 'melody'],
     [4, 'valves'],
     [5, 'levers'],
+    [6, 'escape'],
   ];
   let html = '';
-  if (game.solo) html += '<p>A solo visit: you are playing both siblings.</p>';
-  else html += `<p>House code <b>${game.lobbyCode || ''}</b>. You are <b>${CHARACTERS_INFO[game.character].short}</b>.</p>`;
+  if (game.net?.kind === 'bot') html += `<p>You are <b>${NAME(game.character)}</b>. Your companion plays ${NAME(OTHER[game.character])}.</p>`;
+  else html += `<p>House code <b>${game.lobbyCode || ''}</b>. You are <b>${NAME(game.character)}</b>.</p>`;
   html += '<h3>The night so far</h3>';
   for (const [n, key] of order) {
     if (n > game.chapter) break;
@@ -756,7 +864,7 @@ function updateJournal() {
   html += '<h3>Tapes</h3>';
   const heard = [...story.heard];
   html += heard.length ? heard.map((id) => `<p class="tape">${TAPES[id].title}</p>`).join('') : '<p class="tape">None yet. Grandpa left tape recorders around the house.</p>';
-  html += `<p class="tape">${heard.length} of ${Object.keys(TAPES).length} found.</p>`;
+  html += `<p>${heard.length} of ${Object.keys(TAPES).length} found.</p>`;
   $('journal-body').innerHTML = html;
 }
 
@@ -765,11 +873,25 @@ function openJournal() {
   show('journal');
 }
 
-// ---------- ending ----------
+/** Chapter six: tell the house when you step through the garden door, and when you step back in. */
+function checkOutside() {
+  if (!game.view?.puzzles.solved.levers || game.view.puzzles.solved.escape) return;
+  const p = player.pos;
+  const out = p.y > -1 && (game.outside ? p.x > 12.3 : p.x > 12.8);
+  if (out !== game.outside) {
+    game.outside = out;
+    game.net?.send({ t: 'action', a: { type: 'outside', who: game.character, on: out } });
+    if (out && !game.avatarOutside()) ui.toast(`Wait here for ${NAME(OTHER[game.character])}.`, 3000);
+  }
+}
+game.avatarOutside = () => !!game.view?.puzzles.outside?.[OTHER[game.character]];
+
+// ---------- ending: the two of them in the garden at dawn ----------
 
 function beginEnding() {
   game.mode = 'ending';
   player.enabled = false;
+  closeChat(false);
   document.exitPointerLock?.();
   only();
   $('hud').classList.add('cinematic');
@@ -777,16 +899,37 @@ function beginEnding() {
   story.stopAll();
   audio.stopScore();
   audio.endingMelody = game.view?.solution.melody;
-  setTimeout(() => audio.startScore('ending'), 1500);
+  setTimeout(() => audio.startScore('ending'), 1200);
   world.setVisibleZones(['mira', 'theo', 'cons']);
-  const res = world.anchors.resonator.pos;
-  game.ending = { t: 0, from: camera.position.clone(), res, done: false };
+  if (game.avatar) game.avatar.g.visible = false;
+  // The two of them side by side on the terrace, looking back at the house.
+  const spots = { mira: new THREE.Vector3(17.3, 0, -0.7), theo: new THREE.Vector3(17.1, 0, 0.75) };
+  for (const c of ['mira', 'theo']) {
+    const r = game.rigs[c].root;
+    r.position.copy(spots[c]);
+    const g = world.groundAt(r.position.x, r.position.z, 0.6);
+    if (g.y > -Infinity) r.position.y = g.y;
+    r.rotation.set(0, -Math.PI / 2 + (c === 'mira' ? 0.12 : -0.12), 0);
+  }
+  showRigs(true);
+  game.key.position.set(19.5, 2.4, 0.4);
+  game.key.intensity = 1.2;
+  game.ending = { t: 0, done: false };
+  R.fadeKick = 1.2;
   $('objective').style.opacity = 0;
-  showChapter(6);
-  $('chap-num').textContent = 'Epilogue';
-  $('chap-title').textContent = 'Keep It Loud';
-  $('chap-line').textContent = '';
-  setTimeout(() => story.broadcast('ending', () => finishEnding()), 2500);
+  setTimeout(() => {
+    if (game.mode === 'ending') story.broadcast('outside', () => setTimeout(finishEnding, 2200));
+  }, 2600);
+}
+
+function resetEnding() {
+  game.ending = null;
+  world.sky.material.uniforms.uDawn.value = 0;
+  world.moonBase = world.moonBase0 ?? world.moonBase;
+  world.moonTint.setRGB(0.62, 0.7, 0.88);
+  world.calm = false;
+  world.rainMat.uniforms.uAlpha.value = 1;
+  if (world.rain) world.rain.visible = true;
 }
 
 function finishEnding() {
@@ -794,40 +937,52 @@ function finishEnding() {
   game.ending.done = true;
   const mins = Math.max(1, Math.round((performance.now() - game.startedAt) / 60000));
   $('ending-stats').textContent = `${mins} minute${mins === 1 ? '' : 's'} in the house · ${story.heard.size} of ${Object.keys(TAPES).length} tapes found`;
-  $('ending-line').textContent = game.solo ? 'Thank you for keeping both of them company.' : 'Thank you for playing together.';
+  $('ending-line').textContent = game.net?.kind === 'bot' ? `Thank you for getting ${NAME(OTHER[game.character])} home.` : 'Thank you for playing together.';
   only('ending');
 }
 
 function endingCamera(dt) {
   const E = game.ending;
   E.t += dt;
-  // A slow orbit that stays well clear of the planters and the lemon tree.
-  const ang = -0.35 + E.t * 0.1;
-  const r = 3.6 - Math.min(E.t, 30) * 0.025;
-  const target = new THREE.Vector3(E.res.x + Math.cos(ang) * r, 2.0 + Math.sin(E.t * 0.2) * 0.25, E.res.z + Math.sin(ang) * r * 0.85);
-  const k = Math.min(1, E.t / 4);
-  camera.position.lerpVectors(E.from, target, k * k * (3 - 2 * k));
-  camera.lookAt(E.res.x, 2.3, E.res.z);
-  const dawn = Math.min(1, E.t / 40);
+  const k = Math.min(1, E.t / 45);
+  const e = k * k * (3 - 2 * k);
+  camera.position.set(21.6 + e * 3.4, 1.5 + e * 0.9, 1.6 + e * 1.4);
+  camera.lookAt(12.6, 2.2 + e * 0.3, -0.4);
+  const dawn = Math.min(1, E.t / 30);
   world.sky.material.uniforms.uDawn.value = dawn;
-  world.moonBase = 0.55 + dawn * 0.6;
-  world.moon.color.setRGB(0.62 + dawn * 0.4, 0.7, 0.88 - dawn * 0.3);
+  world.moonBase = (world.moonBase0 ?? 1) * (1 + dawn * 0.5);
+  world.moonTint.setRGB(0.62 + dawn * 0.4, 0.7 + dawn * 0.05, 0.88 - dawn * 0.3);
+  world.calm = true;
+  const rain = Math.max(0, 1 - E.t / 8);
+  world.rainMat.uniforms.uAlpha.value = rain;
+  if (world.rain) world.rain.visible = rain > 0.01;
+  for (const c of ['mira', 'theo']) {
+    const talking = game.speaking === NAME(c);
+    game.rigs[c].update(dt, { speed: 0, talking: false, torch: false, pitch: talking ? 0.12 : 0.05 });
+  }
 }
 
 // ---------- input ----------
 
 function lockPointer() {
   audio.init();
-  game.wantLock = true;
   const c = $('view');
-  const p = c.requestPointerLock?.({ unadjustedMovement: true });
-  if (p && p.catch) p.catch(() => c.requestPointerLock());
+  try {
+    const p = c.requestPointerLock?.({ unadjustedMovement: true });
+    if (p && p.catch)
+      p.catch(() => {
+        const p2 = c.requestPointerLock();
+        if (p2 && p2.catch) p2.catch(() => askLock());
+      });
+  } catch {
+    askLock();
+  }
 }
 
 function askLock() {
   if (game.mode !== 'playing') return;
-  $('lock-title').textContent = 'Click to enter the house';
-  $('lock-sub').textContent = `You are ${CHARACTERS_INFO[game.character].short}. ${CHARACTERS_INFO[game.character].start}`;
+  $('lock-title').textContent = 'Click to go on';
+  $('lock-sub').textContent = `You are ${NAME(game.character)}. ${CHARACTERS_INFO[game.character].start}`;
   show('lock');
 }
 
@@ -861,21 +1016,28 @@ function closeDoc() {
   if (!isLocked() && game.mode === 'playing') askLock();
 }
 
+/** Bring the radio up: reply buttons for this chapter, and a text box. The mouse is freed to click. */
 function openChat() {
+  if (game.chatOpen || game.mode !== 'playing') return;
   game.chatOpen = true;
-  $('radio-form').classList.remove('hidden');
+  pad.build(game.chapter, game.character, OTHER[game.character]);
+  $('radio-open').classList.remove('hidden');
   $('radio-help').classList.add('hidden');
   $('radio-text').value = '';
-  setTimeout(() => $('radio-text').focus(), 0);
   player.keys.clear();
+  player.view.talk = 0.6;
+  document.exitPointerLock?.();
+  setTimeout(() => $('radio-text').focus(), 0);
 }
 
-function closeChat() {
+function closeChat(relock = true) {
+  const was = game.chatOpen;
   game.chatOpen = false;
-  $('radio-form').classList.add('hidden');
+  $('radio-open').classList.add('hidden');
   $('radio-help').classList.remove('hidden');
   $('radio-text').blur();
-  if (!isLocked() && game.mode === 'playing') askLock();
+  if (player) player.view.talk = 0;
+  if (was && relock && game.mode === 'playing' && !isLocked()) lockPointer();
 }
 
 function bindInput() {
@@ -884,22 +1046,26 @@ function bindInput() {
     if (locked) {
       show('lock', false);
       show('pause', false);
+      if (game.chatOpen) closeChat(false);
     } else if (game.mode === 'playing') {
       player.keys.clear();
       setPTT(false);
       if (game.docOpen) closeDoc();
-      else if (game.chatOpen) closeChat();
+      else if (game.chatOpen) return;
       else if (!$('settings').classList.contains('show') && !$('journal').classList.contains('show')) {
-        $('pause-code').textContent = game.solo ? 'Solo game' : `House code ${game.lobbyCode}`;
+        $('pause-code').textContent = game.net?.kind === 'bot' ? 'Playing with a companion' : `House code ${game.lobbyCode}`;
         show('pause');
       }
     }
   });
+  document.addEventListener('pointerlockerror', () => game.mode === 'playing' && askLock());
   document.addEventListener('mousemove', (e) => {
     if (isLocked() && !game.docOpen && game.mode === 'playing') player.look(e.movementX, e.movementY);
   });
   $('view').addEventListener('mousedown', (e) => {
+    if (game.mode === 'lobby') return pick(e.clientX < innerWidth / 2 ? 'mira' : 'theo');
     if (game.mode !== 'playing') return;
+    if (game.chatOpen) return closeChat();
     if (!isLocked()) return;
     if (game.docOpen) return closeDoc();
     useHover(e.button);
@@ -907,7 +1073,10 @@ function bindInput() {
   document.addEventListener('contextmenu', (e) => e.preventDefault());
   document.addEventListener('keydown', (e) => {
     if (game.chatOpen) {
-      if (e.code === 'Escape') closeChat();
+      if (e.code === 'Escape') {
+        e.preventDefault();
+        closeChat();
+      }
       return;
     }
     if (game.mode !== 'playing') return;
@@ -916,18 +1085,13 @@ function bindInput() {
       e.preventDefault();
       return closeDoc();
     }
-    if (e.code === 'Tab') {
-      e.preventDefault();
-      swapSibling();
-      return;
-    }
     if (!isLocked()) return;
     if (e.repeat) return;
     player.keys.add(e.code);
     if (e.code === 'KeyE') useHover(0);
     if (e.code === 'KeyF') player.toggleTorch();
     if (e.code === 'KeyV') setPTT(true);
-    if (e.code === 'Enter') {
+    if (e.code === 'Enter' || e.code === 'NumpadEnter') {
       e.preventDefault();
       openChat();
     }
@@ -952,14 +1116,15 @@ function bindInput() {
 }
 
 async function setPTT(on) {
-  if (!game.voice) return;
-  if (game.solo) {
-    if (on) ui.toast('Voice needs a partner. Host or join a game to talk.', 2500);
+  if (!game.net) return;
+  if (!game.voice) {
+    // The companion reads the radio: bring the radio up instead.
+    if (on) openChat();
     return;
   }
   const ok = await game.voice.setTalking(on);
   if (on && !ok) {
-    ui.toast('Microphone unavailable. Use Enter to type over the radio instead.', 4000);
+    ui.toast('No microphone. Press Enter to type over the radio instead.', 4000);
     return;
   }
   player.view.talk = on ? 1 : 0;
@@ -994,7 +1159,7 @@ function updateHover() {
     if (!label) break;
     const usable = puzzles.canUse(it.who);
     game.hover = { it, usable };
-    return setPrompt(usable ? label : `${label}  (${CHARACTERS_INFO[it.who].short}’s job)`, usable);
+    return setPrompt(usable ? label : `${label} (${NAME(it.who)}’s job)`, usable);
   }
   setPrompt(null);
 }
@@ -1015,7 +1180,7 @@ function useHover(button) {
   const h = game.hover;
   if (!h) return;
   if (!h.usable) {
-    ui.toast(`Only ${CHARACTERS_INFO[h.it.who].short} can do that. Tell them over the radio.`, 2500);
+    ui.toast(`Only ${NAME(h.it.who)} can do that. Tell them over the radio.`, 2500);
     return;
   }
   h.it.use(button);
@@ -1023,55 +1188,81 @@ function useHover(button) {
 
 // ---------- loop ----------
 
+const fpsEl = params.has('fps') ? Object.assign(document.body.appendChild(document.createElement('div')), { className: 'fps' }) : null;
+let fpsAcc = 0;
+let fpsN = 0;
+const camPos = new THREE.Vector3();
+
 function loop() {
   requestAnimationFrame(loop);
   clock.update();
-  const dt = Math.min(clock.getDelta(), 0.05);
+  const raw = clock.getDelta();
+  const dt = Math.min(raw, 0.05);
   const t = clock.getElapsed();
   player.view.root.visible = game.mode === 'playing';
   let fade = 0;
 
-  if (game.mode === 'menu' || game.mode === 'lobby') {
+  if (game.mode === 'menu') {
     fade = menuCamera(dt);
+  } else if (game.mode === 'lobby') {
+    lobbyCamera(dt);
   } else if (game.mode === 'playing') {
     player.update(dt);
     game.chapterTime += dt;
     if (!game.hintShown && game.chapterTime > 240) {
       game.hintShown = true;
       updateObjective(true);
-      ui.toast('A hint has been added to your objective (H to hide).');
+      ui.toast('A hint has been added under your objective (H hides it).');
     }
     game.poseTimer -= dt;
-    if (game.poseTimer <= 0 && game.net && !game.solo) {
+    if (game.poseTimer <= 0 && game.net) {
       game.poseTimer = 1 / 15;
       const p = player.pos;
       game.net.send({ t: 'pose', c: game.character, p: [+p.x.toFixed(3), +p.y.toFixed(3), +p.z.toFixed(3), +player.yaw.toFixed(3), +player.pitch.toFixed(3), player.torchOn ? 1 : 0] });
     }
+    checkOutside();
     updateHover();
     // How much of the storm you hear depends on where you are.
     const x = player.pos.x;
     const y = player.pos.y;
-    const outdoor = y < -2 ? 0.12 : x > -1.6 ? 1 : 0.5;
-    audio.setOutdoorness(outdoor);
+    audio.setOutdoorness(x > 12.3 && y > -1 ? 1.4 : y < -2 ? 0.12 : x > -1.6 ? 1 : 0.5);
+    if (game.partnerLineT > 0) {
+      game.partnerLineT -= dt;
+      if (game.partnerLineT <= 0 && !story.busy) ui.subtitle(null);
+    }
   } else if (game.mode === 'ending' && game.ending) {
     endingCamera(dt);
   }
 
   if (R.fadeKick) {
     R.fadeKick = Math.max(0, R.fadeKick - dt * 2);
-    fade = Math.max(fade, R.fadeKick);
+    fade = Math.max(fade, Math.min(1, R.fadeKick));
   }
 
+  game.bot?.update(dt);
   world.update(dt, t);
   puzzles.update(dt, t);
   story.update(dt);
   game.voice?.flush();
-  if (game.avatar) {
-    game.avatar.update(dt, t);
-    if (!game.solo && game.view) game.avatar.g.visible = game.avatar.has && (game.view.puzzles.solved.valves || Math.abs(game.avatar.g.position.y - player.pos.y) < 2);
+  if (game.avatar && game.mode === 'playing') {
+    const A = game.avatar;
+    const S = game.view?.puzzles.solved || {};
+    A.g.visible = A.has && (S.valves || Math.abs(A.g.position.y - player.pos.y) < 2);
+    A.update(dt, t, camera.getWorldPosition(camPos));
   }
-  if (audio.ready) audio.setListener(camera.getWorldPosition(new THREE.Vector3()), new THREE.Vector3(0, 0, -1).applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion())));
+  if (audio.ready) audio.setListener(camera.getWorldPosition(camPos), new THREE.Vector3(0, 0, -1).applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion())));
+  R.govern(raw, settings.fps && game.mode !== 'menu');
   R.render(t, { fade, flash: world.flash });
+
+  if (fpsEl) {
+    fpsAcc += raw;
+    fpsN++;
+    if (fpsAcc > 0.5) {
+      fpsEl.textContent = `${Math.round(fpsN / fpsAcc)} fps · ${Math.round(R.scale * 100)}%`;
+      fpsAcc = 0;
+      fpsN = 0;
+    }
+  }
 }
 
 boot().catch((err) => {
@@ -1080,4 +1271,35 @@ boot().catch((err) => {
 });
 
 // For automated checks and debugging from the console.
-window.hollowmere = { game, get world() { return world; }, get puzzles() { return puzzles; }, get player() { return player; }, get camera() { return camera; }, get R() { return R; }, get story() { return story; }, swapSibling, startSolo, updateHover, useHover, closeDoc, setPTT, audio };
+window.hollowmere = {
+  game,
+  get world() {
+    return world;
+  },
+  get puzzles() {
+    return puzzles;
+  },
+  get player() {
+    return player;
+  },
+  get camera() {
+    return camera;
+  },
+  get R() {
+    return R;
+  },
+  get story() {
+    return story;
+  },
+  startBot,
+  startOnline,
+  pick,
+  sendChat,
+  openChat,
+  closeChat,
+  updateHover,
+  useHover,
+  closeDoc,
+  setPTT,
+  audio,
+};

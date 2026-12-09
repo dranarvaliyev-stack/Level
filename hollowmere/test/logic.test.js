@@ -66,6 +66,15 @@ test('the whole house can be solved in order, by the right people', () => {
   tick(400);
   g.act('a', { type: 'lever', who: 'mira' });
   assert.ok(g.puzzles.solved.levers);
+  assert.equal(g.phase, 'playing');
+
+  // The garden door: only both siblings outside together ends the game.
+  g.act('a', { type: 'outside', who: 'mira', on: true });
+  assert.equal(g.phase, 'playing');
+  g.act('a', { type: 'outside', who: 'theo', on: true }); // not a's character
+  assert.equal(g.phase, 'playing');
+  g.act('b', { type: 'outside', who: 'theo', on: true });
+  assert.ok(g.puzzles.solved.escape);
   assert.equal(g.phase, 'ending');
 });
 

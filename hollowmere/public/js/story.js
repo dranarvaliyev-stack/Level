@@ -27,6 +27,7 @@ export const CHAPTERS = {
   3: { num: 'Chapter Three', title: 'Rose’s Song', line: 'She hummed it every evening.' },
   4: { num: 'Chapter Four', title: 'Pressure', line: 'Three valves below, three gauges above.' },
   5: { num: 'Chapter Five', title: 'Resonance', line: 'Together, this time.' },
+  6: { num: 'Chapter Six', title: 'Out', line: 'The garden door is open.' },
 };
 
 const OBJECTIVES = {
@@ -51,8 +52,8 @@ const OBJECTIVES = {
     theo: ['Meet in the conservatory', 'The stair gate is open. Climb up to the conservatory and find your lever.', 'Stand at your lever and count down with Mira over the radio. Pull within a second of each other.'],
   },
   6: {
-    mira: ['Hollowmere', 'Listen.', ''],
-    theo: ['Hollowmere', 'Listen.', ''],
+    mira: ['Get out, together', 'The garden door at the east end of the conservatory is open. Step outside with Theo.', 'Walk through the glass door past the Resonator. You both have to be outside for the night to end.'],
+    theo: ['Get out, together', 'The garden door at the east end of the conservatory is open. Step outside with Mira.', 'Walk through the glass door past the Resonator. You both have to be outside for the night to end.'],
   },
 };
 
@@ -74,6 +75,15 @@ const BROADCASTS = {
   melody: ['That song. She hummed it every evening while I fixed whatever I’d broken.', 'You played it just like her, Theo. Now the boiler. Mind the pressure, and listen to your sister.'],
   valves: ['The pressure’s holding. The way is open.', 'Come to the conservatory, both of you. There’s a lever each. Together, this time.'],
 };
+
+// The two of them, outside, as the storm breaks.
+const OUTSIDE = [
+  ['Mira', 'It stopped raining.'],
+  ['Theo', 'He planned that too, probably.'],
+  ['Mira', 'Probably.'],
+  ['Theo', 'Same time next year?'],
+  ['Mira', 'Same time next year.'],
+];
 
 const ENDING = [
   'If the Resonator is singing, then you did it together. That was always the whole point.',
@@ -136,47 +146,42 @@ export const TAPES = {
 };
 
 export class Story {
-  constructor({ ui, settings, character }) {
+  constructor({ ui, character }) {
     this.ui = ui;
-    this.settings = settings;
     this.character = character;
     this.queue = [];
     this.current = null;
     this.timer = 0;
     this.playingTape = null;
     this.heard = new Set();
-    this.voice = null;
     this.onHeard = null;
-    if ('speechSynthesis' in window) {
-      const pick = () => {
-        const vs = speechSynthesis.getVoices().filter((v) => /^en/i.test(v.lang));
-        this.voice = vs.find((v) => /daniel|george|arthur|male|uk english male|google uk english male/i.test(v.name)) || vs.find((v) => /en-GB/i.test(v.lang)) || vs[0] || null;
-      };
-      pick();
-      speechSynthesis.onvoiceschanged = pick;
-    }
   }
 
   isPlaying(id) {
     return this.playingTape === id;
   }
 
+  get busy() {
+    return !!this.current;
+  }
+
   stopAll() {
     this.queue = [];
     this.current = null;
     this.playingTape = null;
-    if ('speechSynthesis' in window) speechSynthesis.cancel();
     this.ui.subtitle(null);
   }
 
   say(lines, { speaker = 'Elias', radio = false, tape = null, after = null } = {}) {
     if (tape) this.playingTape = tape;
-    lines.forEach((text, k) => this.queue.push({ speaker, text, radio, tape, after: k === lines.length - 1 ? after : null }));
+    lines.forEach((line, k) => {
+      const [who, text] = Array.isArray(line) ? line : [speaker, line];
+      this.queue.push({ speaker: who, text, radio, tape, after: k === lines.length - 1 ? after : null });
+    });
     if (!this.current) this.next();
   }
 
   next() {
-    if ('speechSynthesis' in window) speechSynthesis.cancel();
     const item = this.queue.shift();
     if (!item) {
       this.current = null;
@@ -187,21 +192,8 @@ export class Story {
     this.current = item;
     if (item.radio) audio.squelch(true);
     this.ui.subtitle(item.speaker, item.text, item.radio);
-    this.timer = 1.6 + item.text.length * 0.058;
-    item.spoken = false;
-    if (this.settings.tts && 'speechSynthesis' in window) {
-      const u = new SpeechSynthesisUtterance(item.text);
-      if (this.voice) u.voice = this.voice;
-      u.pitch = 0.75;
-      u.rate = 0.92;
-      u.volume = Math.min(1, this.settings.voice ?? 1);
-      u.onend = () => {
-        if (this.current === item) this.timer = Math.min(this.timer, 0.6);
-      };
-      item.spoken = true;
-      speechSynthesis.speak(u);
-      this.timer += 2.5; // speech usually takes longer than reading; onend shortens it
-    }
+    // Long enough to read comfortably: about 14 characters a second, never under 2.6 s.
+    this.timer = Math.max(2.6, 1.2 + item.text.length / 14);
   }
 
   update(dt) {
@@ -220,16 +212,22 @@ export class Story {
   }
 
   broadcast(key, after) {
-    const lines = key === 'ending' ? ENDING : BROADCASTS[key];
+    if (key === 'outside') {
+      this.stopAll();
+      this.lastBroadcast = key;
+      this.say(OUTSIDE, { after });
+      return;
+    }
+    const lines = key === 'levers' ? ENDING : BROADCASTS[key];
     if (!lines) return;
     this.stopAll();
     audio.staticBurst(0.8, 0.1);
     this.lastBroadcast = key;
-    this.say(lines, { radio: key !== 'ending', speaker: key === 'ending' ? 'Elias, through the Resonator' : 'Elias, on the radio', after });
+    this.say(lines, { radio: key !== 'levers', speaker: key === 'levers' ? 'Elias, through the Resonator' : 'Elias, on the radio', after });
   }
 
   replayBroadcast() {
-    this.broadcast(this.lastBroadcast || 'intro');
+    this.broadcast(this.lastBroadcast && this.lastBroadcast !== 'outside' ? this.lastBroadcast : 'intro');
   }
 
   toggleTape(id) {

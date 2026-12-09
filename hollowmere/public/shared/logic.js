@@ -4,7 +4,7 @@
 
 export const CHARACTERS = ['mira', 'theo'];
 
-export const PUZZLES = ['fuses', 'glyphs', 'melody', 'valves', 'levers'];
+export const PUZZLES = ['fuses', 'glyphs', 'melody', 'valves', 'levers', 'escape'];
 
 export const GLYPH_COUNT = 8;
 export const FUSE_COUNT = 5;
@@ -83,12 +83,13 @@ export function makeSolution(seed) {
 
 function freshPuzzleState() {
   return {
-    solved: { fuses: false, glyphs: false, melody: false, valves: false, levers: false },
+    solved: { fuses: false, glyphs: false, melody: false, valves: false, levers: false, escape: false },
     fuses: Array(FUSE_COUNT).fill(0),
     glyphDials: [0, 0, 0, 0],
     melodyInput: [],
     valves: Array(VALVE_COUNT).fill(0),
     levers: { mira: 0, theo: 0 },
+    outside: { mira: false, theo: false },
     chapter: 1,
   };
 }
@@ -269,8 +270,8 @@ export class GameLogic {
         ev.push({ name: 'lever', who });
         const other = who === 'mira' ? 'theo' : 'mira';
         if (P.levers[other] && Math.abs(t - P.levers[other]) <= LEVER_WINDOW_MS) {
+          // The Resonator sings and the garden door opens: chapter six is getting out.
           solve('levers', 6);
-          this.phase = 'ending';
         }
         break;
       }
@@ -281,6 +282,20 @@ export class GameLogic {
         if (this.now() - P.levers[who] >= LEVER_WINDOW_MS - 50) {
           P.levers[who] = 0;
           ev.push({ name: 'leverMiss', who });
+        }
+        break;
+      }
+      case 'outside': {
+        // A sibling stepped through the garden door (or back in). Both out together ends the night.
+        const who = a.who === 'theo' ? 'theo' : 'mira';
+        if (!this.controls(id, who) || !P.solved.levers || P.solved.escape) break;
+        const on = !!a.on;
+        if (P.outside[who] === on) break;
+        P.outside[who] = on;
+        ev.push({ name: 'outside', who, on });
+        if (P.outside.mira && P.outside.theo) {
+          solve('escape', 7);
+          this.phase = 'ending';
         }
         break;
       }

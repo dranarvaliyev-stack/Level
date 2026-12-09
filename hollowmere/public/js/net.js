@@ -1,5 +1,10 @@
-// Transports. Online play talks to the server over WebSocket; solo play runs a Room in the page.
-// Both deliver the same messages, so the game code does not care which one it has.
+// Transports. They all deliver the same messages, so the game code does not care which one it has.
+//
+//   OnlineNet  WebSocket to the Node server (npm start), which runs the Room.
+//   PeerNet    Peer to peer for static hosting (GitHub Pages and the like): the host's browser runs
+//              the Room and the guest talks to it over a WebRTC data channel. PeerJS's public broker
+//              only introduces the two browsers; game traffic and voice go directly between them.
+//   BotNet     Everything in this page: a Room with you and a bot companion as the second player.
 
 import { Room } from '../shared/room.js';
 
@@ -16,11 +21,14 @@ class Emitter {
   }
 }
 
+const clone = (m) => JSON.parse(JSON.stringify(m));
+
 export class OnlineNet extends Emitter {
   constructor(url) {
     super();
-    this.url = url || `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`;
+    this.url = url || `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${location.pathname.replace(/[^/]*$/, '')}ws`;
     this.online = true;
+    this.kind = 'server';
     this.id = null;
   }
 
@@ -34,7 +42,7 @@ export class OnlineNet extends Emitter {
       };
       ws.onerror = () => {
         clearTimeout(timer);
-        reject(new Error('Could not reach the Hollowmere server. Is it running?'));
+        reject(new Error('Could not reach the Hollowmere server.'));
       };
       ws.onclose = () => this.emit({ t: 'disconnected' });
       ws.onmessage = (ev) => {
@@ -64,15 +72,203 @@ export class OnlineNet extends Emitter {
   }
 }
 
-export class LocalNet extends Emitter {
+/** Is the page served by the Hollowmere Node server (which has /health), or by a static host? */
+export async function hasServer() {
+  try {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 2500);
+    const res = await fetch(new URL('health', location.href), { cache: 'no-store', signal: ctl.signal });
+    clearTimeout(timer);
+    if (!res.ok) return false;
+    const j = await res.json();
+    return !!(j && j.hollowmere);
+  } catch {
+    return false;
+  }
+}
+
+// ---------- peer to peer ----------
+
+const PEER_PREFIX = 'hollowmere-v2-';
+const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+
+let peerLib = null;
+function loadPeerJS() {
+  if (window.Peer) return Promise.resolve(window.Peer);
+  if (peerLib) return peerLib;
+  peerLib = new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = new URL('vendor/peerjs/peerjs.min.js', document.baseURI).href;
+    s.onload = () => (window.Peer ? resolve(window.Peer) : reject(new Error('PeerJS did not load.')));
+    s.onerror = () => reject(new Error('Could not load the networking library.'));
+    document.head.append(s);
+  });
+  return peerLib;
+}
+
+/** Broker options. ?peer=host:port/path points at a self-hosted PeerServer (used by the tests). */
+function peerOptions() {
+  const q = new URLSearchParams(location.search).get('peer');
+  const opts = { debug: 0 };
+  if (q) {
+    const m = /^([^:/]+)(?::(\d+))?(\/.*)?$/.exec(q);
+    if (m) {
+      opts.host = m[1];
+      opts.port = +(m[2] || 443);
+      opts.path = m[3] || '/';
+      opts.secure = opts.port === 443;
+    }
+  }
+  return opts;
+}
+
+const PEER_ERRORS = {
+  'peer-unavailable': (code) => `No house answers to the code ${code}. Check it with your friend, and make sure their game is still on the invite screen.`,
+  network: () => 'Lost touch with the matchmaking server. Check your internet connection.',
+  'server-error': () => 'The matchmaking server is not answering. Try again in a minute.',
+  'socket-error': () => 'Could not reach the matchmaking server. Check your internet connection.',
+  'browser-incompatible': () => 'This browser cannot do peer-to-peer play. Try a current Chrome, Edge, Firefox or Safari.',
+  'webrtc': () => 'The connection between your browsers failed. A strict firewall or VPN may be blocking it.',
+};
+
+export class PeerNet extends Emitter {
+  constructor() {
+    super();
+    this.online = true;
+    this.kind = 'peer';
+    this.id = null;
+    this.peer = null;
+    this.room = null; // host only
+    this.conns = new Map(); // host: playerId -> DataConnection
+    this.conn = null; // guest: connection to the host
+    this.closed = false;
+  }
+
+  async connect() {
+    this.Peer = await loadPeerJS();
+  }
+
+  send(m) {
+    if (m.t === 'create') return this.host(m.name);
+    if (m.t === 'join') return this.join(m.code, m.name);
+    if (m.t === 'leave' || m.t === 'ping') return;
+    if (this.room) this.room.handle(this.id, m);
+    else if (this.conn && this.conn.open) this.conn.send(m);
+  }
+
+  fail(type, code) {
+    const f = PEER_ERRORS[type] || (() => 'Something went wrong with the connection.');
+    this.emit({ t: 'error', msg: f(code) });
+  }
+
+  // Host: claim a peer id made from a fresh code, then run the Room here.
+  host(name, tries = 0) {
+    const code = Array.from({ length: 4 }, () => LETTERS[(Math.random() * LETTERS.length) | 0]).join('');
+    const peer = (this.peer = new this.Peer(PEER_PREFIX + code, peerOptions()));
+    peer.on('open', () => {
+      this.id = 'host';
+      this.room = new Room({
+        code,
+        deliver: (to, msg) => {
+          if (to === this.id) queueMicrotask(() => this.emit(clone(msg)));
+          else {
+            const c = this.conns.get(to);
+            if (c && c.open) c.send(msg);
+          }
+        },
+      });
+      this.room.join(this.id, name);
+    });
+    peer.on('connection', (conn) => {
+      const pid = `p-${conn.peer.slice(-8)}`;
+      conn.on('open', () => {
+        if (this.room.size >= 2) {
+          conn.send({ t: 'error', msg: 'This house already has two guests.' });
+          setTimeout(() => conn.close(), 300);
+          return;
+        }
+        this.conns.set(pid, conn);
+        this.room.join(pid, (conn.metadata && conn.metadata.name) || 'Guest');
+      });
+      conn.on('data', (m) => {
+        if (m && typeof m === 'object' && m.t !== 'create' && m.t !== 'join') this.room?.handle(pid, m);
+      });
+      conn.on('close', () => {
+        if (this.conns.get(pid) === conn) {
+          this.conns.delete(pid);
+          this.room?.leave(pid);
+        }
+      });
+    });
+    peer.on('disconnected', () => {
+      // Lost the broker: the game link still works; try to get back for new joins.
+      if (!this.closed && !peer.destroyed) setTimeout(() => peer.reconnect(), 1500);
+    });
+    peer.on('error', (err) => {
+      if (err.type === 'unavailable-id' && tries < 4 && !this.room) {
+        peer.destroy();
+        this.host(name, tries + 1);
+        return;
+      }
+      if (!this.room) this.fail(err.type);
+    });
+  }
+
+  // Guest: connect to the host's peer id; the host's Room answers with 'joined'.
+  join(code, name) {
+    const peer = (this.peer = new this.Peer(peerOptions()));
+    let opened = false;
+    const timer = setTimeout(() => {
+      if (!opened) this.fail('peer-unavailable', code);
+    }, 15000);
+    peer.on('open', () => {
+      const conn = (this.conn = peer.connect(PEER_PREFIX + code, { reliable: true, metadata: { name } }));
+      conn.on('open', () => {
+        opened = true;
+        clearTimeout(timer);
+      });
+      conn.on('data', (m) => {
+        if (!m || typeof m !== 'object') return;
+        if (m.t === 'joined') this.id = m.id;
+        this.emit(m);
+      });
+      conn.on('close', () => {
+        if (!this.closed) this.emit({ t: 'disconnected' });
+      });
+    });
+    peer.on('error', (err) => {
+      clearTimeout(timer);
+      if (!opened) this.fail(err.type, code);
+      else if (err.type === 'network' || err.type === 'webrtc') this.emit({ t: 'disconnected' });
+    });
+  }
+
+  close() {
+    this.closed = true;
+    for (const c of this.conns.values()) c.close();
+    this.conns.clear();
+    this.conn?.close();
+    this.peer?.destroy();
+  }
+}
+
+// ---------- you and the bot ----------
+
+export class BotNet extends Emitter {
   constructor() {
     super();
     this.online = false;
-    this.id = 'solo';
+    this.kind = 'bot';
+    this.id = 'you';
+    this.botId = 'bot';
+    this.brain = null;
     this.room = new Room({
-      code: 'SOLO',
-      solo: true,
-      deliver: (to, msg) => queueMicrotask(() => this.emit(JSON.parse(JSON.stringify(msg)))),
+      code: 'BOT',
+      deliver: (to, msg) => {
+        const m = clone(msg);
+        if (to === this.id) queueMicrotask(() => this.emit(m));
+        else if (to === this.botId) queueMicrotask(() => this.brain?.receive(m));
+      },
     });
   }
 
@@ -80,13 +276,25 @@ export class LocalNet extends Emitter {
     return Promise.resolve();
   }
 
+  /** The bot is a second player in the Room; its brain sends through here. */
+  attach(brain) {
+    this.brain = brain;
+    brain.send = (m) => queueMicrotask(() => this.room.handle(this.botId, m));
+    // Things the bot shows only on your screen, like the radio reply buttons.
+    brain.local = (m) => queueMicrotask(() => this.emit(m));
+  }
+
   send(m) {
     if (m.t === 'create' || m.t === 'join') {
       this.room.join(this.id, m.name);
+      this.room.join(this.botId, 'Companion');
       return;
     }
+    if (m.t === 'leave' || m.t === 'ping') return;
     this.room.handle(this.id, m);
   }
 
-  close() {}
+  close() {
+    this.brain?.stop();
+  }
 }

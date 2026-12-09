@@ -73,7 +73,7 @@ export class Puzzles {
   }
 
   canUse(who) {
-    return who === 'any' || this.ctx.solo() || this.ctx.character() === who;
+    return who === 'any' || this.ctx.character() === who;
   }
 
   build() {
@@ -191,6 +191,41 @@ export class Puzzles {
       leaves[0].floor = fl;
       this.doors.hatch = leaves;
       leaves[0].sound = () => audio.doorOpen(new THREE.Vector3((HOLE.x0 + HOLE.x1) / 2, 0, 5.9));
+    }
+    // Garden door: a glazed iron door in the conservatory's east wall, opening out.
+    {
+      const a = this.w.anchors.gardenDoor;
+      const pivot = new THREE.Group();
+      pivot.position.copy(a.pos);
+      const leaf = new THREE.Group();
+      const W = a.w;
+      const H = 2.45;
+      P.box(leaf, 0.06, 0.08, W, M.iron, 0, 0.04, W / 2, 0.01);
+      P.box(leaf, 0.06, 0.08, W, M.iron, 0, H - 0.04, W / 2, 0.01);
+      P.box(leaf, 0.06, 0.12, W, M.iron, 0, 0.9, W / 2, 0.01);
+      for (const z of [0.03, W - 0.03, W / 2]) P.box(leaf, 0.06, H, 0.06, M.iron, 0, H / 2, z, 0.01);
+      for (const [y0, y1] of [
+        [0.08, 0.84],
+        [0.96, H - 0.08],
+      ])
+        for (const [z0, z1] of [
+          [0.06, W / 2 - 0.03],
+          [W / 2 + 0.03, W - 0.06],
+        ]) {
+          const g = P.mesh(new THREE.PlaneGeometry(z1 - z0, y1 - y0), M.glass, 0, (y0 + y1) / 2, (z0 + z1) / 2, { cast: false, receive: false });
+          g.rotation.y = Math.PI / 2;
+          leaf.add(g);
+        }
+      P.sphere(leaf, 0.035, M.brass, -0.06, 1.05, W - 0.12, 12);
+      P.sphere(leaf, 0.035, M.brass, 0.06, 1.05, W - 0.12, 12);
+      pivot.add(leaf);
+      w.zones.cons.add(pivot);
+      const col = w.collider(a.pos.x - 0.1, a.pos.x + 0.1, a.pos.z, a.pos.z + W, 0, 2.5);
+      this.doors.garden = new Door({ pivot, kind: 'swing', openAngle: Math.PI * 0.58, collider: col, speed: 0.5, sound: () => {
+        audio.creak(pivot.position, 0.3);
+        audio.doorOpen(pivot.position);
+      } });
+      this.interact(leaf, { who: 'any', label: () => (this.doors.garden.open ? null : 'The garden door. Locked from the Resonator’s side.'), use: () => audio.clunk(pivot.position) });
     }
     // Iron gate at the foot of the stair
     {
@@ -784,6 +819,7 @@ export class Puzzles {
     this.doors.bookcase.setOpen(S.valves, instant);
     this.doors.stairGate.setOpen(S.valves, instant);
     for (const h of this.doors.hatch) h.setOpen(S.valves, instant);
+    this.doors.garden.setOpen(S.levers, instant);
     this.fuseLamp.material.emissive.set(S.fuses ? 0x20ff40 : 0xff2010);
     this.powerDoorLamp.material.emissive.set(S.fuses ? 0x20ff40 : 0xff2010);
     this.glyphLamp.material.emissive.set(S.glyphs ? 0x20ff40 : 0xff2010);
@@ -816,7 +852,7 @@ export class Puzzles {
         break;
       case 'valve':
         audio.steam(this.worldPos(this.valves[e.index].g), 0.9, 0.18);
-        if (this.ctx.character() === 'mira' || this.ctx.solo()) audio.tone({ freq: 400 + e.value * 60, dur: 0.6, type: 'sine', gain: 0.03 });
+        if (this.ctx.character() === 'mira') audio.tone({ freq: 400 + e.value * 60, dur: 0.6, type: 'sine', gain: 0.03 });
         break;
       case 'valveStuck':
         audio.clunk(this.worldPos(this.valves[e.index].g));

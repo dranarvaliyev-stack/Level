@@ -4,12 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Hollowmere</title>
-  <meta name="description" content="Hollowmere: a first-person co-op puzzle story for two. Two estranged siblings, one storm, and a house that keeps them apart until they talk.">
-  <meta name="theme-color" content="#0b0d10">
+  <meta name="description" content="Hollowmere: a first-person co-op puzzle story for two. Two siblings, one storm, and a house that keeps them apart until they talk.">
+  <meta name="theme-color" content="#0c0e12">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=Caveat:wght@500;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="preload" href="assets/fonts/im-fell-english-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="css/style.css">
   <script type="importmap">
     { "imports": { "three": "./vendor/three/build/three.module.js", "three/addons/": "./vendor/three/examples/jsm/" } }
@@ -21,7 +19,7 @@
   <!-- Loading -->
   <section id="loading" class="screen show">
     <div class="loading-inner">
-      <h1 class="wordmark">Hollowmere</h1>
+      <h1 class="title">Hollowmere</h1>
       <p class="loading-line" id="loading-line">Lighting the lamps</p>
       <div class="bar"><span id="loading-bar"></span></div>
     </div>
@@ -30,73 +28,59 @@
   <!-- Title -->
   <section id="menu" class="screen">
     <div class="menu-col">
-      <p class="eyebrow">A story for two</p>
-      <h1 class="wordmark big">Hollowmere</h1>
-      <p class="tagline">Two siblings. One storm. A house that keeps them apart until they talk.</p>
-      <nav class="menu-buttons" aria-label="Main menu">
-        <button class="btn primary" data-action="host">Host a game</button>
-        <button class="btn" data-action="join">Join a friend</button>
-        <button class="btn" data-action="solo">Play alone <small>(switch between siblings)</small></button>
-        <button class="btn ghost" data-action="settings">Settings</button>
-        <button class="btn ghost" data-action="how">How to play</button>
-      </nav>
-      <form id="join-form" class="join hidden" autocomplete="off">
-        <label for="join-code">House code</label>
-        <div class="join-row">
-          <input id="join-code" maxlength="4" placeholder="ABCD" spellcheck="false" autocapitalize="characters">
+      <h1 class="title big">Hollowmere</h1>
+      <p class="sub">A house for two people and one storm.</p>
+      <nav class="menu-list" aria-label="Main menu">
+        <button data-action="friend"><span>Play with a friend</span><em>Get a house code to send them</em></button>
+        <button data-action="join"><span>Join a friend</span><em>They sent you four letters</em></button>
+        <form id="join-form" class="join hidden" autocomplete="off">
+          <input id="join-code" maxlength="4" placeholder="ABCD" spellcheck="false" autocapitalize="characters" aria-label="House code">
           <button class="btn primary" type="submit">Knock</button>
+        </form>
+        <button data-action="bot"><span>Play with a companion</span><em>A bot plays the other sibling and talks on the radio</em></button>
+        <div class="menu-minor">
+          <button data-action="settings">Settings</button>
+          <button data-action="how">How to play</button>
         </div>
-      </form>
-      <label class="name-field">Your name <input id="player-name" maxlength="18" placeholder="Guest"></label>
+      </nav>
+      <label class="name-field"><span>Your name</span><input id="player-name" maxlength="18" placeholder="Guest"></label>
       <p class="error" id="menu-error" role="alert"></p>
     </div>
-    <p class="credit">Headphones recommended · Best with a friend on voice</p>
+    <p class="credit">Play with headphones. About an hour, start to finish.</p>
   </section>
 
-  <!-- Lobby -->
+  <!-- Lobby: the two siblings stand by the library fire; click one. -->
   <section id="lobby" class="screen">
-    <div class="lobby-inner">
-      <header class="lobby-head">
-        <div>
-          <p class="eyebrow" id="lobby-eyebrow">The front door</p>
-          <h2 id="lobby-title">Choose who you are</h2>
-        </div>
-        <div class="code-box" id="code-box">
-          <span>House code</span>
-          <strong id="room-code">----</strong>
-          <button class="btn small" id="copy-link">Copy invite link</button>
-        </div>
-      </header>
-      <div class="cards">
-        <button class="card" data-character="mira">
-          <div class="portrait mira" aria-hidden="true"><i></i><b></b><s></s></div>
-          <div class="card-body">
-            <h3>Mira Vane</h3>
-            <p class="role"></p>
-            <ul class="traits"></ul>
-            <p class="start"></p>
-            <p class="taken"></p>
-          </div>
-        </button>
-        <button class="card" data-character="theo">
-          <div class="portrait theo" aria-hidden="true"><i></i><b></b><s></s></div>
-          <div class="card-body">
-            <h3>Theo Vane</h3>
-            <p class="role"></p>
-            <ul class="traits"></ul>
-            <p class="start"></p>
-            <p class="taken"></p>
-          </div>
-        </button>
+    <header class="lobby-top">
+      <div>
+        <h2>Who are you tonight?</h2>
+        <p id="lobby-sub">Click Mira or Theo. Your partner plays the other.</p>
       </div>
-      <footer class="lobby-foot">
-        <p id="lobby-status">Waiting for someone to knock…</p>
-        <div class="lobby-actions">
-          <button class="btn ghost" id="lobby-leave">Leave</button>
-          <button class="btn primary" id="ready-btn">I'm ready</button>
-        </div>
-      </footer>
-    </div>
+      <div class="code-tag" id="code-box">
+        <span>House code</span>
+        <strong id="room-code">----</strong>
+        <button class="btn small" id="copy-link">Copy invite link</button>
+      </div>
+    </header>
+    <button class="pick" data-character="mira">
+      <b class="pick-name">Mira</b>
+      <span class="role"></span>
+      <span class="where"></span>
+      <span class="taken"></span>
+    </button>
+    <button class="pick" data-character="theo">
+      <b class="pick-name">Theo</b>
+      <span class="role"></span>
+      <span class="where"></span>
+      <span class="taken"></span>
+    </button>
+    <footer class="lobby-foot">
+      <p id="lobby-status">Waiting for someone to knock…</p>
+      <div class="lobby-actions">
+        <button class="btn ghost" id="lobby-leave">Leave</button>
+        <button class="btn primary" id="ready-btn">Ready</button>
+      </div>
+    </footer>
   </section>
 
   <!-- Settings -->
@@ -104,20 +88,25 @@
     <div class="panel">
       <h2>Settings</h2>
       <div class="grid">
-        <label>Graphics quality
+        <label>Graphics
           <select id="set-quality">
-            <option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="ultra">Ultra</option>
+            <option value="low">Low (fastest)</option><option value="medium">Medium</option><option value="high">High</option><option value="ultra">Ultra</option>
+          </select>
+        </label>
+        <label>Subtitle size
+          <select id="set-text">
+            <option value="1">Normal</option><option value="1.2">Large</option><option value="1.45">Very large</option>
           </select>
         </label>
         <label>Mouse sensitivity <input id="set-sens" type="range" min="0.2" max="3" step="0.05"></label>
         <label>Field of view <input id="set-fov" type="range" min="60" max="100" step="1"></label>
         <label>Master volume <input id="set-master" type="range" min="0" max="1" step="0.01"></label>
-        <label>Music volume <input id="set-music" type="range" min="0" max="1" step="0.01"></label>
-        <label>Partner voice volume <input id="set-voice" type="range" min="0" max="2" step="0.01"></label>
-        <label class="check"><input id="set-tts" type="checkbox"> Read Grandpa's lines aloud (speech synthesis)</label>
+        <label>Music <input id="set-music" type="range" min="0" max="1" step="0.01"></label>
+        <label>Partner's voice <input id="set-voice" type="range" min="0" max="2" step="0.01"></label>
+        <label class="check"><input id="set-fps" type="checkbox"> Keep the frame rate up (lowers resolution when it drops)</label>
         <label class="check"><input id="set-invert" type="checkbox"> Invert mouse Y</label>
       </div>
-      <p class="note">Quality changes rebuild textures and shadows on the next load.</p>
+      <p class="note">Graphics changes apply the next time the house loads.</p>
       <div class="panel-actions"><button class="btn primary" id="settings-close">Done</button></div>
     </div>
   </section>
@@ -128,23 +117,22 @@
       <h2>How to play</h2>
       <div class="how-grid">
         <div>
-          <h3>Together, apart</h3>
-          <p>Mira starts upstairs in the study, Theo in the cellar. Neither can solve anything alone: one sees the clue, the other works the machine. Describe, listen, try.</p>
+          <h3>Two people, two halves of the house</h3>
+          <p>Mira starts upstairs in the study. Theo starts in the cellar. One of you sees each clue, the other works the machine it belongs to. Talk it through, then meet in the conservatory and get out together.</p>
           <h3>The radio</h3>
-          <p>Hold <kbd>V</kbd> to talk to your partner on the walkie-talkie (allow the microphone once). Press <kbd>Enter</kbd> to send a typed message instead.</p>
-          <h3>Playing alone</h3>
-          <p>In a solo game you control both siblings. Press <kbd>Tab</kbd> to switch between them.</p>
+          <p>Hold <kbd>V</kbd> to talk to a friend by voice (allow the microphone once). Press <kbd>Enter</kbd> to type, or to use the reply buttons, which turn what you see into a clear sentence.</p>
+          <h3>With a companion</h3>
+          <p>The companion is a bot that plays the other sibling. It walks its own half of the house, reads you its clues, and does what you tell it over the radio. Use the reply buttons, or type plain sentences like “sun up, moon down”.</p>
         </div>
         <div>
           <h3>Controls</h3>
           <ul class="keys">
-            <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Move</li>
-            <li><kbd>Shift</kbd> Run · <kbd>C</kbd> Crouch</li>
+            <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Move · <kbd>Shift</kbd> Run · <kbd>C</kbd> Crouch</li>
             <li><kbd>E</kbd> or click: Use · Right-click: turn back</li>
             <li><kbd>F</kbd> Torch</li>
-            <li><kbd>V</kbd> Hold to talk · <kbd>Enter</kbd> Type</li>
+            <li><kbd>V</kbd> Hold to talk · <kbd>Enter</kbd> Radio</li>
             <li><kbd>J</kbd> Journal · <kbd>H</kbd> Hint</li>
-            <li><kbd>Q</kbd> Skip line · <kbd>Esc</kbd> Pause</li>
+            <li><kbd>Q</kbd> Skip a line · <kbd>Esc</kbd> Pause</li>
           </ul>
         </div>
       </div>
@@ -165,18 +153,22 @@
     <div class="radio" id="radio">
       <div class="radio-head">
         <span class="radio-led" id="radio-led"></span>
-        <span id="radio-label">Radio · channel 7</span>
+        <span id="radio-label">Channel 7</span>
         <span class="radio-partner" id="radio-partner"></span>
       </div>
       <ol class="radio-log" id="radio-log"></ol>
-      <form class="radio-input hidden" id="radio-form" autocomplete="off">
-        <input id="radio-text" maxlength="160" placeholder="Say something over the radio…">
-      </form>
-      <p class="radio-help" id="radio-help">Hold <kbd>V</kbd> to talk · <kbd>Enter</kbd> to type</p>
+      <div class="radio-open hidden" id="radio-open">
+        <div class="radio-pad" id="radio-pad"></div>
+        <form class="radio-input" id="radio-form" autocomplete="off">
+          <input id="radio-text" maxlength="160" placeholder="Type a message…">
+          <button class="btn small primary" type="submit">Send</button>
+        </form>
+        <p class="radio-close"><kbd>Esc</kbd> put the radio down</p>
+      </div>
+      <p class="radio-help" id="radio-help">Hold <kbd>V</kbd> to talk · <kbd>Enter</kbd> radio</p>
     </div>
-    <div class="subtitle" id="subtitle"><span class="who" id="sub-who"></span><span id="sub-text"></span></div>
+    <div class="subtitle" id="subtitle"><span class="who" id="sub-who"></span><span class="text" id="sub-text"></span></div>
     <div class="toast" id="toast"></div>
-    <div class="swap hidden" id="swap-hint"><kbd>Tab</kbd> Switch to <span id="swap-name">Theo</span></div>
     <div class="chapter-card" id="chapter-card">
       <p class="num" id="chap-num"></p>
       <h2 id="chap-title"></h2>
@@ -187,7 +179,7 @@
   <!-- Click to play -->
   <section id="lock" class="screen modal soft">
     <div class="panel small">
-      <h2 id="lock-title">Click to enter the house</h2>
+      <h2 id="lock-title">Click to go on</h2>
       <p id="lock-sub">Your mouse will be captured. Press Esc to pause.</p>
       <div class="panel-actions">
         <button class="btn primary" id="lock-go">Continue</button>
@@ -200,7 +192,7 @@
     <div class="panel small">
       <h2>Paused</h2>
       <p class="pause-code" id="pause-code"></p>
-      <div class="menu-buttons">
+      <div class="stack">
         <button class="btn primary" id="pause-resume">Resume</button>
         <button class="btn" id="pause-journal">Journal</button>
         <button class="btn" id="pause-settings">Settings</button>
@@ -231,11 +223,10 @@
   <!-- Ending -->
   <section id="ending" class="screen">
     <div class="ending-inner">
-      <p class="eyebrow">The end</p>
-      <h1 class="wordmark big">Hollowmere</h1>
-      <p class="tagline" id="ending-line">Thank you for playing together.</p>
+      <h1 class="title big">Hollowmere</h1>
+      <p class="sub" id="ending-line">Thank you for playing together.</p>
       <p class="ending-stats" id="ending-stats"></p>
-      <div class="menu-buttons row">
+      <div class="row">
         <button class="btn primary" id="ending-again">Play again</button>
         <button class="btn ghost" id="ending-menu">Main menu</button>
       </div>

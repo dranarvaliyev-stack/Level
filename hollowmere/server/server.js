@@ -13,7 +13,6 @@ import { Room } from '../public/shared/room.js';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..');
 const PUBLIC = path.join(root, 'public');
-const THREE = path.join(root, 'node_modules', 'three');
 const PORT = Number(process.env.PORT) || 3000;
 
 const TYPES = {
@@ -26,16 +25,15 @@ const TYPES = {
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
   '.woff2': 'font/woff2',
+  '.glb': 'model/gltf-binary',
+  '.webp': 'image/webp',
+  '.webmanifest': 'application/manifest+json',
   '.ico': 'image/x-icon',
 };
 
 function resolveFile(urlPath) {
   let p = decodeURIComponent(urlPath.split('?')[0]);
-  let base = PUBLIC;
-  if (p.startsWith('/vendor/three/')) {
-    base = THREE;
-    p = p.slice('/vendor/three'.length);
-  }
+  const base = PUBLIC;
   if (p.endsWith('/')) p += 'index.html';
   const full = path.normalize(path.join(base, p));
   if (!full.startsWith(base + path.sep) && full !== base) return null;
@@ -45,7 +43,7 @@ function resolveFile(urlPath) {
 const server = http.createServer((req, res) => {
   if (req.url === '/health') {
     res.writeHead(200, { 'content-type': 'application/json' });
-    res.end(JSON.stringify({ ok: true, rooms: rooms.size }));
+    res.end(JSON.stringify({ ok: true, hollowmere: true, rooms: rooms.size }));
     return;
   }
   const file = resolveFile(req.url || '/');
@@ -60,7 +58,7 @@ const server = http.createServer((req, res) => {
     }
     res.writeHead(200, {
       'content-type': TYPES[path.extname(file)] || 'application/octet-stream',
-      'cache-control': file.startsWith(THREE) ? 'public, max-age=86400' : 'no-cache',
+      'cache-control': /[\\/](vendor|assets)[\\/]/.test(file) ? 'public, max-age=86400' : 'no-cache',
     });
     fs.createReadStream(file).pipe(res);
   });

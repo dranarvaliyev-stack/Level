@@ -130,7 +130,7 @@ export function rainMaterial() {
     transparent: true,
     depthWrite: false,
     blending: THREE.AdditiveBlending,
-    uniforms: { uTime: { value: 0 }, uFlash: { value: 0 }, uHeight: { value: 24 } },
+    uniforms: { uTime: { value: 0 }, uFlash: { value: 0 }, uHeight: { value: 24 }, uAlpha: { value: 1 } },
     vertexShader: /* glsl */ `
       attribute float aEnd; attribute float aSpeed;
       uniform float uTime; uniform float uHeight;
@@ -145,8 +145,8 @@ export function rainMaterial() {
       }
     `,
     fragmentShader: /* glsl */ `
-      uniform float uFlash; varying float vEnd;
-      void main() { float a = (1.0 - vEnd) * (0.16 + uFlash * 0.6); gl_FragColor = vec4(vec3(0.6, 0.7, 0.85) * a, a); }
+      uniform float uFlash; uniform float uAlpha; varying float vEnd;
+      void main() { float a = (1.0 - vEnd) * (0.16 + uFlash * 0.6) * uAlpha; gl_FragColor = vec4(vec3(0.6, 0.7, 0.85) * a, a); }
     `,
   });
 }
