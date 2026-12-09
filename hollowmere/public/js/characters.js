@@ -94,8 +94,9 @@ function cloth(color, { sheen = 0.7, rough = 0.85, normal = 0.5 } = {}) {
     color: c,
     roughness: rough,
     sheen,
-    sheenRoughness: 0.7,
-    sheenColor: c.clone().lerp(new THREE.Color(1, 1, 1), 0.35),
+    sheenRoughness: 0.75,
+    // Wool and cotton catch the light in their own colour, a shade lighter.
+    sheenColor: c.clone().multiplyScalar(1.25).lerp(new THREE.Color(1, 1, 1), 0.08),
     normalMap: weave(),
     normalScale: new THREE.Vector2(normal, normal),
   });
@@ -808,13 +809,17 @@ export class FirstPersonArms {
           o.receiveShadow = false;
           o.renderOrder = 10;
           o.frustumCulled = false;
+          // Up against the lens the cloth reads too bright: take it down a little.
+          o.material = o.material.clone();
+          if (o.material.color) o.material.color.multiplyScalar(0.62);
+          if (o.material.sheen !== undefined) o.material.sheen = 0.25;
         }
       });
       // Sit the rig so the shoulders are just below and behind the eye.
       d.root.rotation.y = Math.PI; // the rig faces +z; the camera looks down -z
       d.root.updateMatrixWorld(true);
       const neck = d.bones.Neck.getWorldPosition(new THREE.Vector3());
-      d.root.position.set(-neck.x, -neck.y - 0.2, -neck.z + 0.16);
+      d.root.position.set(-neck.x, -neck.y - 0.44, -neck.z + 0.06);
       this.rigs[c] = d;
       this.root.add(d.root);
     }
@@ -843,11 +848,11 @@ export class FirstPersonArms {
     const toWorld = (x, y, z) => new THREE.Vector3(x, y, z).applyMatrix4(cam.matrixWorld);
     const R = this.talk;
     // Left hand: the radio, low at the side; raised toward the mouth while you talk.
-    const lt = toWorld(-0.15 + R * 0.08, -0.175 + R * 0.08, -0.36 + R * 0.1);
-    reach(B.LeftArm, B.LeftForeArm, B.LeftHand, lt, toWorld(-0.7, -0.7, 0.2));
+    const lt = toWorld(-0.165 + R * 0.09, -0.21 + R * 0.11, -0.43 + R * 0.13);
+    reach(B.LeftArm, B.LeftForeArm, B.LeftHand, lt, toWorld(-0.9, -0.6, 0.1));
     // Right hand: the torch, out in front and a little to the right.
-    const rt = toWorld(0.19, -0.2, -0.33);
-    reach(B.RightArm, B.RightForeArm, B.RightHand, rt, toWorld(1.2, -0.9, 0.1));
+    const rt = toWorld(0.2, -0.235, -0.43);
+    reach(B.RightArm, B.RightForeArm, B.RightHand, rt, toWorld(1.1, -0.7, 0.1));
     // Hands: the torch fist points where we look; the radio stands up in the left palm and
     // tips toward the mouth while we talk.
     const fwd = new THREE.Vector3(0, 0, -1).transformDirection(cam.matrixWorld);

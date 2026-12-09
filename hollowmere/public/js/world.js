@@ -9,9 +9,11 @@
 //   Store room   x[24.4,32]     z[-5,5]  y -4.2   (Theo starts here)
 
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import * as P from './props.js';
 import { repeatSet, canvas } from './textures.js';
 import { paintingCanvas, photoCanvas } from './docs.js';
+import { forest, tickVegetation } from './vegetation.js';
 import { skyMaterial, fireMaterial, shaftMaterial, rainMaterial, dustMaterial, emberMaterial } from './shaders.js';
 
 export const T = 0.2; // wall thickness
@@ -118,7 +120,7 @@ export function makeMaterials(lib) {
   M.sheet = std({ color: 0xd8d2c4, roughness: 1 });
   M.terracotta = std({ color: 0x9a4a2e, roughness: 0.9 });
   M.leaf = std({ color: 0x2f5a2a, roughness: 0.7, side: THREE.DoubleSide });
-  M.foliage = std({ normalMap: lib.grass.normalMap, normalScale: new THREE.Vector2(1.6, 1.6), color: 0x3d7a2e, vertexColors: true, roughness: 0.78 });
+  M.foliage = std({ normalMap: lib.grass.normalMap, normalScale: new THREE.Vector2(1.6, 1.6), color: 0x2a4422, vertexColors: true, roughness: 0.85 });
   M.wax = std({ color: 0xefe6cf, roughness: 0.5, emissive: 0x3a2a10, emissiveIntensity: 0.3 });
   M.flame = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.0, 0.65, 0.25).multiplyScalar(4) });
   M.bulb = std({ color: 0x222222, emissive: 0xffc27a, emissiveIntensity: 0 });
@@ -157,6 +159,8 @@ export class World {
     this.flames = [];
     this.shaders = []; // materials with uTime
     this.animated = []; // fn(dt, t)
+    this.shadowLights = []; // point lights with shadows, refreshed in turn
+    this.frame = 0;
     this.power = 0;
     this.powerTarget = 0;
     this.flash = 0;
@@ -417,6 +421,10 @@ export class World {
       l.shadow.radius = 4;
       l.shadow.camera.near = 0.1;
       l.shadow.camera.far = distance || 20;
+      // Static rooms: redraw this shadow a few times a second, not every frame (see update()).
+      l.shadow.autoUpdate = false;
+      l.shadow.needsUpdate = true;
+      this.shadowLights.push(l);
     }
     this.zones[zone].add(l);
     if (powered) this.powered.push({ light: l, on: intensity });
@@ -444,7 +452,65 @@ export class World {
     this.buildGarden();
     this.buildLights();
     this.buildDust();
+    this.batchStatic();
     return this;
+  }
+
+  /**
+   * Furniture is modelled from many small parts, which made thousands of draw calls. Merge the
+   * static, opaque meshes of each zone into one mesh per material. Anything that moves later is
+   * either built by puzzles.js (after this) or marked userData.dynamic.
+   */
+  batchStatic() {
+    const inv = new THREE.Matrix4();
+    const rel = new THREE.Matrix4();
+    let before = 0;
+    let after = 0;
+    for (const zone of Object.values(this.zones)) {
+      zone.updateMatrixWorld(true);
+      inv.copy(zone.matrixWorld).invert();
+      const buckets = new Map();
+      zone.traverse((o) => {
+        if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh || o.children.length) return;
+        for (let p = o; p && p !== zone; p = p.parent) if (p.userData.dynamic || !p.visible) return;
+        const m = o.material;
+        const g = o.geometry;
+        if (!m || Array.isArray(m) || m.transparent || m.isShaderMaterial || o.renderOrder || o.customDepthMaterial) return;
+        if (!(m.isMeshStandardMaterial || m.isMeshBasicMaterial || m.isMeshLambertMaterial || m.isMeshPhongMaterial)) return;
+        if (Object.keys(g.morphAttributes || {}).length) return;
+        const sig = Object.keys(g.attributes).sort().join(',') + (g.index ? ':i' : ':n');
+        // Merge within 4 m cells so frustum culling (and each lamp's shadow faces) still cull.
+        if (!g.boundingSphere) g.computeBoundingSphere();
+        const c = g.boundingSphere.center.clone().applyMatrix4(o.matrixWorld);
+        const big = g.boundingSphere.radius * o.matrixWorld.getMaxScaleOnAxis() > 3;
+        const cell = big ? 'big' : `${Math.floor(c.x / 4)},${Math.floor(c.y / 3)},${Math.floor(c.z / 4)}`;
+        const key = `${m.uuid}|${sig}|${o.castShadow}|${o.receiveShadow}|${m.side}|${cell}`;
+        if (!buckets.has(key)) buckets.set(key, []);
+        buckets.get(key).push(o);
+      });
+      for (const list of buckets.values()) {
+        if (list.length < 2) continue;
+        const geos = list.map((o) => {
+          rel.multiplyMatrices(inv, o.matrixWorld);
+          const g = o.geometry.clone();
+          g.clearGroups(); // one material: box face groups do not matter
+          g.applyMatrix4(rel);
+          return g;
+        });
+        const merged = mergeGeometries(geos, false);
+        geos.forEach((g) => g.dispose());
+        if (!merged) continue;
+        const mesh = new THREE.Mesh(merged, list[0].material);
+        mesh.castShadow = list[0].castShadow;
+        mesh.receiveShadow = list[0].receiveShadow;
+        mesh.matrixAutoUpdate = false;
+        for (const o of list) o.parent.remove(o);
+        zone.add(mesh);
+        before += list.length;
+        after++;
+      }
+    }
+    this.batchStats = { before, after };
   }
 
   makeRainGlass() {
@@ -562,12 +628,14 @@ export class World {
     this.footprint(r.x0 + 0.25, 0, 0.9, 0.5, Math.PI / 2, 0, 1);
     const radio = P.oldRadio(M);
     this.add('mira', radio, r.x0 + 0.25, 0.85, 0, Math.PI / 2);
+    radio.userData.dynamic = true; // puzzles.js makes it usable
     this.anchors.studyRadio = { obj: radio, pos: new THREE.Vector3(r.x0 + 0.3, 1.05, 0) };
 
     // Grandfather clock in the corner by the door
     const clock = P.grandfatherClock(M, P.clockFaceTexture());
     this.add('mira', clock, r.x1 - 0.45, 0, r.z0 + 0.35, -Math.PI / 4);
     this.footprint(r.x1 - 0.45, r.z0 + 0.35, 0.6, 0.6, 0, 0, 2.4);
+    clock.userData.dynamic = true; // pendulum and hands move
     this.anchors.clock = { obj: clock, pos: new THREE.Vector3(r.x1 - 0.45, 1.9, r.z0 + 0.35) };
     this.animated.push((dt, t) => {
       clock.userData.pendulum.rotation.z = Math.sin(t * Math.PI) * 0.12;
@@ -1169,55 +1237,21 @@ export class World {
     lake.receiveShadow = true;
     this.zones.outside.add(lake);
 
-    // Pines all around
-    const trunkGeo = new THREE.CylinderGeometry(0.15, 0.25, 3, 6);
-    // Each tier is a cone whose rim is pulled into drooping branch tips.
-    const coneGeo = new THREE.ConeGeometry(1, 2.2, 27, 4);
-    {
-      const p = coneGeo.attributes.position;
-      for (let i = 0; i < p.count; i++) {
-        const x = p.getX(i);
-        const y = p.getY(i);
-        const z = p.getZ(i);
-        const r = Math.hypot(x, z);
-        if (r < 1e-4) continue;
-        const a = Math.atan2(z, x);
-        const tip = Math.max(0, Math.sin(a * 9)) ** 2;
-        const h = (1.1 - y) / 2.2; // 0 at apex, 1 at rim
-        const k = 1 + 0.28 * tip * h + 0.05 * Math.sin(a * 23 + y * 7);
-        p.setXYZ(i, x * k, y - 0.22 * tip * h * h, z * k);
-      }
-      coneGeo.computeVertexNormals();
+    // Firs all around: instanced needle cards that sway (see vegetation.js).
+    const spots = [];
+    const treeCount = this.q.textures <= 512 ? 120 : 180;
+    let guard = 0;
+    while (spots.length < treeCount && guard++ < 5000) {
+      const a = Math.random() * Math.PI * 2;
+      const d = 24 + Math.random() ** 1.4 * 110;
+      const x = 4 + Math.cos(a) * d * 1.3;
+      const z = Math.sin(a) * d;
+      if (Math.hypot(x - 95, z - 10) < 74 || (x > -36 && x < 44 && Math.abs(z) < 18)) continue;
+      if (spots.some((s) => Math.hypot(s.x - x, s.z - z) < 4.5)) continue;
+      const near = Math.hypot(x - 8, z) < 52;
+      spots.push({ x, z, s: 0.75 + Math.random() * 0.75, w: 0.85 + Math.random() * 0.35, shadow: near });
     }
-    const n = 160;
-    const trunks = new THREE.InstancedMesh(trunkGeo, new THREE.MeshStandardMaterial({ color: 0x1a120c, roughness: 1 }), n);
-    const cones = new THREE.InstancedMesh(coneGeo, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, flatShading: true }), n * 3);
-    const tint = new THREE.Color();
-    const m4 = new THREE.Matrix4();
-    let ci = 0;
-    for (let i = 0; i < n; i++) {
-      let x;
-      let z;
-      do {
-        const a = Math.random() * Math.PI * 2;
-        const d = 22 + Math.random() * 110;
-        x = 4 + Math.cos(a) * d * 1.3;
-        z = Math.sin(a) * d;
-      } while (Math.hypot(x - 95, z - 10) < 74 || (x > -36 && x < 44 && Math.abs(z) < 18));
-      const s = 1.5 + Math.random() * 2.2;
-      m4.compose(new THREE.Vector3(x, 1.5 * s, z), new THREE.Quaternion(), new THREE.Vector3(s, s, s));
-      trunks.setMatrixAt(i, m4);
-      for (let k = 0; k < 3; k++) {
-        const cs = s * (2.2 - k * 0.55);
-        m4.compose(new THREE.Vector3(x, s * (3 + k * 1.6), z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.random() * 6), new THREE.Vector3(cs, s * 1.4, cs));
-        tint.setHSL(0.38 + Math.random() * 0.06, 0.35 + Math.random() * 0.15, 0.07 + Math.random() * 0.04 + k * 0.01);
-        cones.setColorAt(ci, tint);
-        cones.setMatrixAt(ci++, m4);
-      }
-    }
-    trunks.castShadow = true;
-    cones.castShadow = true;
-    this.zones.outside.add(trunks, cones);
+    this.zones.outside.add(forest(spots));
 
     // Hills on the horizon
     const hills = new THREE.Mesh(
@@ -1431,6 +1465,8 @@ export class World {
     moon.shadow.bias = -0.0006;
     moon.shadow.normalBias = 0.04;
     moon.shadow.radius = 2;
+    moon.shadow.autoUpdate = false;
+    moon.shadow.needsUpdate = true;
     this.scene.add(moon, moon.target);
     this.moon = moon;
     this.moonBase = 1.6;
@@ -1505,6 +1541,15 @@ export class World {
   }
 
   update(dt, t) {
+    // Shadows: the moon's every third frame (trees sway, people walk), lamps in turn every
+    // fourth. Redrawing every shadow map every frame was most of the frame's cost.
+    this.frame++;
+    if (this.moon && this.frame % 3 === 0) this.moon.shadow.needsUpdate = true;
+    this.shadowLights.forEach((l, i) => {
+      if ((this.frame + i) % 4 === 0) l.shadow.needsUpdate = true;
+    });
+    this.gust = (this.gust ?? 1) + ((this.calm ? 0.3 : 1 + 0.35 * Math.sin(t * 0.21) * Math.sin(t * 0.13)) - (this.gust ?? 1)) * Math.min(1, dt * 0.5);
+    tickVegetation(t, this.gust);
     // Power fades in with a stutter.
     if (this.power !== this.powerTarget) {
       const dir = Math.sign(this.powerTarget - this.power);

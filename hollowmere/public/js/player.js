@@ -38,7 +38,7 @@ export class Player {
     this.torch.shadow.normalBias = 0.02;
     this.torch.shadow.camera.near = 0.1;
     this.torch.shadow.camera.far = 22;
-    this.torch.position.set(0.17, -0.16, -0.52);
+    this.torch.position.set(0.2, -0.2, -0.6);
     this.torch.target.position.set(0.04, -0.2, -4);
     camera.add(this.torch, this.torch.target);
     this.torchOn = false;

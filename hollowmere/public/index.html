@@ -234,6 +234,15 @@
   </section>
 
   <noscript>Hollowmere needs JavaScript and WebGL.</noscript>
+  <script>
+    // If a script fails to load, say so on the loading screen instead of waiting forever.
+    addEventListener('error', function (e) {
+      var l = document.getElementById('loading');
+      if (!l || !l.classList.contains('show')) return;
+      var msg = (e && (e.message || (e.target && e.target.src))) || 'a file did not load';
+      document.getElementById('loading-line').textContent = 'The house could not open: ' + msg + '. Try reloading the page.';
+    }, true);
+  </script>
   <script type="module" src="js/main.js"></script>
 </body>
 </html>

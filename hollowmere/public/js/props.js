@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { canvas } from './textures.js';
+import { leafShellGeometry, leafMaterial, leafDepthMaterial, leafDistanceMaterial } from './vegetation.js';
 
 const geoCache = new Map();
 function cached(key, make) {
@@ -82,7 +83,12 @@ export function foliageGeometry(r, seed = 1, detail = 4) {
 }
 
 export function foliage(g, r, mat, x, y, z, seed = 1) {
-  const m = mesh(foliageGeometry(r, seed), mat, x, y, z);
+  // A dense lumpy core, and a shell of leaf cards around it so the outline is made of leaves.
+  const m = mesh(foliageGeometry(r * 0.86, seed), mat, x, y, z);
+  const shell = mesh(leafShellGeometry(r, seed), leafMaterial());
+  shell.customDepthMaterial = leafDepthMaterial();
+  shell.customDistanceMaterial = leafDistanceMaterial();
+  m.add(shell);
   g.add(m);
   return m;
 }
