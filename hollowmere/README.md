@@ -129,6 +129,7 @@ Puzzle solutions are generated from a seed, so each game is different. Six casse
 - [PeerJS](https://peerjs.com), MIT licence.
 - *X Bot* character and animations by [Mixamo](https://www.mixamo.com), as shipped with the three.js examples.
 - Hands built from [MakeHuman](http://www.makehumancommunity.org)'s base mesh and skin weights, CC0 (`tools/build-hands.mjs` makes `public/assets/models/hands.json` from a MakeHuman checkout).
+- The radio and flashlight held in first person are modelled in Forma's pipe DSL (`tools/forma/props.forma`), exported to `public/assets/models/props.glb` with `npx forma-3d` (the engine is GPL-3; the model it produced is ours).
 - [Anthropic TypeScript SDK](https://github.com/anthropics/anthropic-sdk-typescript), Apache 2.0 licence, bundled for the browser in `public/vendor/anthropic/`.
 - Fonts under the SIL Open Font License, via [Fontsource](https://fontsource.org): IM Fell English (Igino Marini), Courier Prime (Alan Dague-Greene), and Source Sans 3 (Adobe).
 

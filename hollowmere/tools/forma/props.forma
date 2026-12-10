@@ -1,0 +1,44 @@
+units("m")
+# Walkie-talkie, Z up. Body 58 x 32 x 130 mm (x wide, y deep, z tall); the front faces -y.
+W = 0.058
+D = 0.032
+H = 0.13
+r_body = box(W, D, H, at=(0,0,H/2)) | bevel(vertical, 0.007, segs=3) | bevel(top_rim, 0.003, segs=2) | bevel(bottom_rim, 0.003, segs=2) | mat("olive", color=(0.17,0.19,0.13), roughness=0.62)
+# Speaker grille: horizontal slots cut into the front, lower half.
+r_body = r_body | cut(box(0.036, 0.006, 0.0028), at=(0,-D/2,0.030)) | cut(box(0.036, 0.006, 0.0028), at=(0,-D/2,0.036)) | cut(box(0.036, 0.006, 0.0028), at=(0,-D/2,0.042)) | cut(box(0.036, 0.006, 0.0028), at=(0,-D/2,0.048)) | cut(box(0.036, 0.006, 0.0028), at=(0,-D/2,0.054)) | cut(box(0.036, 0.006, 0.0028), at=(0,-D/2,0.060))
+# Display window above the grille.
+r_body = r_body | cut(box(0.034, 0.004, 0.018, at=(0,-D/2,0.086)))
+r_screen = box(0.032, 0.002, 0.016, at=(0,-D/2+0.0016,0.086)) | mat("screen", color=(0.08,0.12,0.06), roughness=0.25, emissive=(0.02,0.05,0.01))
+# Rubber bumpers top and bottom.
+r_cap = box(W+0.003, D+0.003, 0.012, at=(0,0,H-0.006)) | bevel(all, 0.003, segs=2) | mat("rubber", color=(0.03,0.03,0.03), roughness=0.85)
+r_foot = box(W+0.003, D+0.003, 0.01, at=(0,0,0.005)) | bevel(all, 0.003, segs=2) | mat("rubber", color=(0.03,0.03,0.03), roughness=0.85)
+# Push-to-talk bar on the left side, and two small side buttons.
+r_ptt = box(0.005, 0.016, 0.034, at=(-W/2-0.0015,0,0.08)) | bevel(all, 0.0018, segs=2) | mat("rubber", color=(0.03,0.03,0.03), roughness=0.85)
+r_btn = box(0.004, 0.012, 0.009, at=(-W/2-0.001,0,0.047)) | bevel(all, 0.0012, segs=1) | mat("rubber", color=(0.03,0.03,0.03), roughness=0.85)
+# Channel knob and the antenna on top (antenna base hex, rubber whip tapering up).
+r_knob = cyl(0.0065, 0.012, segs=18, at=(-0.014,0,H+0.006)) | bevel(top_rim, 0.0012, segs=1) | mat("rubber", color=(0.03,0.03,0.03), roughness=0.85)
+r_knob = r_knob | cut(box(0.0016, 0.02, 0.005), at=(-0.014,0,H+0.0115))
+r_base = cyl(0.0068, 0.012, segs=6, at=(0.016,0,H+0.006)) | mat("metal", color=(0.25,0.25,0.26), metallic=0.8, roughness=0.4)
+r_whip = cone(0.0052, 0.0028, 0.085, at=(0.016,0,H+0.0545)) | mat("rubber", color=(0.03,0.03,0.03), roughness=0.85)
+r_tip = sphere(0.0031, at=(0.016,0,H+0.097)) | mat("rubber", color=(0.03,0.03,0.03), roughness=0.85)
+# Belt clip on the back.
+r_clip = box(0.026, 0.003, 0.07, at=(0,D/2+0.003,0.075)) | bevel(vertical, 0.004, segs=2) | mat("rubber", color=(0.05,0.05,0.05), roughness=0.7)
+r_clipr = box(0.018, 0.004, 0.006, at=(0,D/2+0.0015,0.106)) | mat("rubber", color=(0.05,0.05,0.05), roughness=0.7)
+# The LED, a small lens set into the top cap at the front.
+r_led = box(0.005, 0.003, 0.003, at=(0.002,-D/2-0.0012,H-0.006)) | mat("led", color=(0.25,0.02,0.01), roughness=0.3)
+
+# Torch along Z: tail at z=0, lens at the top. 190 mm long.
+# Body: an eight-sided tube with grip flats and grooves, not a plain cylinder.
+t_body = cyl(0.0165, 0.12, segs=8, at=(0,0,0.075)) | bevel(top_rim, 0.002) | bevel(bottom_rim, 0.002) | mat("anodised", color=(0.11,0.115,0.12), metallic=0.85, roughness=0.38)
+t_body = t_body | cut(pipe(0.02, 0.0152, 0.003), at=(0,0,0.040)) | cut(pipe(0.02, 0.0152, 0.003), at=(0,0,0.050)) | cut(pipe(0.02, 0.0152, 0.003), at=(0,0,0.060)) | cut(pipe(0.02, 0.0152, 0.003), at=(0,0,0.070)) | cut(pipe(0.02, 0.0152, 0.003), at=(0,0,0.080)) | cut(pipe(0.02, 0.0152, 0.003), at=(0,0,0.090)) | cut(pipe(0.02, 0.0152, 0.003), at=(0,0,0.100))
+# Head: a flared reflector housing turned from a profile, with cooling fins.
+t_head = revolve([(0.0, 0.135), (0.0168, 0.135), (0.0172, 0.142), (0.0245, 0.168), (0.0255, 0.178), (0.0255, 0.186), (0.0, 0.186)], segs=40) | mat("anodised", color=(0.11,0.115,0.12), metallic=0.85, roughness=0.38)
+t_fins = pipe(0.0215, 0.016, 0.0022, at=(0,0,0.147)) | add(pipe(0.023, 0.016, 0.0022), at=(0,0,0.153)) | mat("anodised", color=(0.11,0.115,0.12), metallic=0.85, roughness=0.38)
+# Bezel: a steel ring with four notches at the front.
+t_bezel = pipe(0.0262, 0.0215, 0.006, at=(0,0,0.189)) | cut(box(0.006, 0.06, 0.004), at=(0,0,0.192)) | cut(box(0.06, 0.006, 0.004), at=(0,0,0.192)) | mat("steel", color=(0.55,0.55,0.56), metallic=1, roughness=0.25)
+# Tail cap with a rubber button, and a rubber switch boot on the side near the head.
+t_tail = cyl(0.0172, 0.016, segs=12, at=(0,0,0.008)) | bevel(bottom_rim, 0.003) | mat("anodised", color=(0.11,0.115,0.12), metallic=0.85, roughness=0.38)
+t_button = cyl(0.008, 0.004, segs=20, at=(0,0,-0.001)) | mat("rubber", color=(0.03,0.03,0.03), roughness=0.85)
+t_boot = box(0.008, 0.012, 0.016, at=(0.017,0,0.122)) | bevel(all, 0.0025) | mat("rubber", color=(0.03,0.03,0.03), roughness=0.85)
+# Lanyard loop at the tail.
+t_loop = box(0.004, 0.012, 0.008, at=(0,0.018,0.008)) | cut(box(0.006, 0.006, 0.004), at=(0,0.019,0.008)) | mat("steel", color=(0.55,0.55,0.56), metallic=1, roughness=0.25)

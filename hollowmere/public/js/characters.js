@@ -19,13 +19,15 @@ let handData = null;
 
 export async function loadCharacterAsset(url = 'assets/models/xbot.glb') {
   if (asset) return asset;
-  const [gltf, hands] = await Promise.all([
+  const [gltf, hands, props] = await Promise.all([
     new GLTFLoader().loadAsync(new URL(url, document.baseURI).href),
     fetch(new URL('assets/models/hands.json', document.baseURI).href)
       .then((r) => (r.ok ? r.json() : null))
       .catch(() => null),
+    new GLTFLoader().loadAsync(new URL('assets/models/props.glb', document.baseURI).href).catch(() => null),
   ]);
   handData = hands;
+  propParts = props ? props.scene : null;
   asset = { scene: gltf.scene, clips: Object.fromEntries(gltf.animations.map((a) => [a.name, a])) };
   return asset;
 }
@@ -661,7 +663,40 @@ export function dress(character, { only } = {}) {
 
 // ---------- props held in the hands ----------
 
+// The radio and the torch are modelled in Forma (tools/forma/props.forma → props.glb): a
+// chamfered housing with grille slots, buttons and a whip antenna; a knurled, finned torch.
+// Its parts are named r_* and t_*. If the file is missing, the simple shapes below stand in.
+let propParts = null;
+
+function fromForma(prefix, place) {
+  if (!propParts) return null;
+  const g = new THREE.Group();
+  const inner = new THREE.Group();
+  for (const n of propParts.children) {
+    if (!n.name.startsWith(prefix) || !n.isMesh) continue;
+    const m = new THREE.Mesh(n.geometry, n.material);
+    m.name = n.name;
+    m.position.copy(n.position);
+    m.quaternion.copy(n.quaternion);
+    m.scale.copy(n.scale);
+    m.castShadow = true;
+    inner.add(m);
+  }
+  if (!inner.children.length) return null;
+  place(inner);
+  g.add(inner);
+  return { g, inner };
+}
+
 export function radioProp() {
+  // Forma's model stands on y=0 with its front to +z: centre it on the hand like the old box.
+  const f = fromForma('r_', (inner) => (inner.position.y = -0.065));
+  if (f) {
+    const led = f.inner.getObjectByName('r_led');
+    if (led) led.material = new THREE.MeshStandardMaterial({ color: 0x220000, emissive: 0xff2a10, emissiveIntensity: 0, roughness: 0.3 });
+    f.g.userData.led = led || new THREE.Mesh();
+    return f.g;
+  }
   const g = new THREE.Group();
   const olive = new THREE.MeshStandardMaterial({ color: 0x343a2a, roughness: 0.62 });
   const black = new THREE.MeshStandardMaterial({ color: 0x101010, roughness: 0.5 });
@@ -678,6 +713,17 @@ export function radioProp() {
 }
 
 export function torchProp() {
+  // Forma's torch runs up y from its tail; the game's points down +z with the lens at the front.
+  const f = fromForma('t_', (inner) => {
+    inner.rotation.x = Math.PI / 2;
+    inner.position.z = -0.077;
+  });
+  if (f) {
+    f.g.userData.lens = new THREE.Mesh(new THREE.CircleGeometry(0.0216, 32), new THREE.MeshStandardMaterial({ color: 0x222222, emissive: 0xfff2d0, emissiveIntensity: 0 }));
+    f.g.userData.lens.position.z = 0.1095;
+    f.g.add(f.g.userData.lens);
+    return f.g;
+  }
   const g = new THREE.Group();
   const metal = new THREE.MeshStandardMaterial({ color: 0x3a3c40, metalness: 0.85, roughness: 0.35 });
   const b = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.015, 0.15, 14), metal);
