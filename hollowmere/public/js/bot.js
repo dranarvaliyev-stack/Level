@@ -13,6 +13,7 @@
 import * as THREE from 'three';
 import { SPAWNS } from './world.js';
 import { gaugeValues } from '../shared/logic.js';
+import { objectiveFor } from './story.js';
 
 import { FUSE_NAMES, GLYPH_NAMES, GLYPH_WORDS, VALVE_NAMES, parseFuses, parseGlyphs, parseNotes, parseValves } from './parse.js';
 
@@ -121,7 +122,7 @@ export class BotBrain {
         break;
       case 'chat':
         this.history.push({ who: m.id === this.id ? this.name() : this.otherName, text: m.text });
-        if (this.history.length > 12) this.history.shift();
+        if (this.history.length > 30) this.history.shift();
         if (m.id !== this.id) this.hear(m.text);
         break;
       case 'pose':
@@ -196,6 +197,12 @@ export class BotBrain {
     this.lines.push({ text, at: performance.now() + delay });
   }
 
+  /** A line heard on the radio that was not a chat message (Grandpa's broadcasts and tapes). */
+  note(who, text) {
+    this.history.push({ who, text });
+    if (this.history.length > 30) this.history.shift();
+  }
+
   info(text, delay = 0) {
     this.lastInfo = text;
     this.say(text, delay);
@@ -252,18 +259,30 @@ export class BotBrain {
   async hearAI(text) {
     const epoch = this.epoch;
     const asked = ++this.asked;
+    // Talking again before the answer came: the newer words win, like in a real conversation.
+    this.asking?.abort();
+    const abort = (this.asking = new AbortController());
     this.local({ t: 'botThinking', on: true });
     let reply = null;
+    let spoke = false;
+    const live = () => !this.stopped && epoch === this.epoch && asked === this.asked && !!this.view;
     try {
-      reply = await this.ai.ask(this.aiContext(text));
+      reply = await this.ai.ask(this.aiContext(text), {
+        signal: abort.signal,
+        onSay: (sentence) => {
+          if (!live()) return;
+          if (!spoke) this.local({ t: 'botThinking', on: false });
+          spoke = true;
+          this.lines.push({ text: sentence, at: 0, stream: true });
+        },
+      });
     } catch {
       reply = null;
     }
     if (asked === this.asked) this.local({ t: 'botThinking', on: false });
-    if (this.stopped || epoch !== this.epoch || !this.view) return;
-    if (!reply) return this.hearRules(text);
-    if (reply.say) this.say(reply.say);
-    if (reply.command) this.hearRules(reply.command, true);
+    if (!live()) return;
+    if (!reply) return spoke ? undefined : this.hearRules(text);
+    for (const c of reply.commands || []) this.hearRules(c, true);
   }
 
   aiContext(heard) {
@@ -285,7 +304,27 @@ export class BotBrain {
       if (C === 'mira' && P.solved.glyphs && !P.solved.melody) facts.push(`The music box card, counting the longest pipe as one: ${this.noteLine()}.`);
     }
     if (this.lastInfo) facts.push(`The last thing you read out: ${this.lastInfo}`);
-    return { me: this.name(), you: this.otherName, where: this.whereLine(), task, facts, commands: this.aiCommands(), history: this.history.slice(0, -1), heard };
+    if (P.solved.valves && !P.solved.levers) facts.push(this.leverReady ? 'You are standing at your lever, hand on it.' : 'You are on your way to your lever.');
+    const partnerTask = objectiveFor(P.chapter || 1, this.other);
+    const done = [];
+    if (P.solved.fuses) done.push('the power is back on');
+    if (P.solved.glyphs) done.push('the study door is open');
+    if (P.solved.melody) done.push('Rose’s song opened the organ gate');
+    if (P.solved.valves) done.push('the boiler pressure is set and the way to the conservatory is open');
+    if (P.solved.levers) done.push('the Resonator is singing and the garden door is open');
+    return {
+      me: this.name(),
+      you: this.otherName,
+      chapter: P.chapter || 1,
+      where: this.whereLine(),
+      task,
+      partnerTask: `${partnerTask.title}. ${partnerTask.text} ${partnerTask.hint}`,
+      facts,
+      done,
+      commands: this.aiCommands(),
+      history: this.history.slice(0, -1),
+      heard,
+    };
   }
 
   /** The radio commands hearRules() acts on right now, for Claude to choose from. */
@@ -611,6 +650,14 @@ export class BotBrain {
     if (this.stopped || !this.character || !this.view) return;
     const now = performance.now();
     // Radio lines: hold the key while the line is read, then let go.
+    // Sentences streamed from Claude go out at once: the voice queue plays them in order, and
+    // fetching each one early is what keeps the gaps short.
+    while (this.lines.length && this.lines[0].stream) {
+      const l = this.lines.shift();
+      if (this.talking <= 0) this.send({ t: 'ptt', on: true });
+      this.send({ t: 'chat', text: l.text });
+      this.talking = Math.max(this.talking, 0) + Math.min(6, 0.6 + l.text.length * 0.03);
+    }
     if (this.talking > 0) {
       this.talking -= dt;
       // Spoken aloud, the line can run longer than the estimate: keep the key held until done.

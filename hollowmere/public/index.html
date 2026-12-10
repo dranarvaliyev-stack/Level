@@ -105,7 +105,15 @@
         <label>Partner's voice <input id="set-voice" type="range" min="0" max="2" step="0.01"></label>
         <label class="check"><input id="set-fps" type="checkbox"> Keep the frame rate up (lowers resolution when it drops)</label>
         <label class="check"><input id="set-invert" type="checkbox"> Invert mouse Y</label>
-        <label class="check"><input id="set-speak" type="checkbox"> The companion speaks its lines out loud</label>
+        <label class="check"><input id="set-speak" type="checkbox"> Voices: the companion and Grandpa speak out loud</label>
+        <label class="check"><input id="set-handsfree" type="checkbox"> Open mic with the companion: just talk, no key to hold (<kbd>M</kbd> mutes)</label>
+        <p class="wide hint" id="voice-status"></p>
+        <label class="wide">ElevenLabs API key, for real human voices and speech recognition in any browser (optional)
+          <input id="set-elkey" type="password" autocomplete="off" spellcheck="false" placeholder="sk_…">
+        </label>
+        <label class="wide">Fish Audio API key, the same with Fish Audio's voices (optional)
+          <input id="set-fishkey" type="password" autocomplete="off" spellcheck="false" placeholder="Fish Audio key">
+        </label>
         <label class="wide">Claude API key, for talking freely with the companion (optional)
           <input id="set-aikey" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…">
           <small id="ai-status" class="hint"></small>
@@ -127,7 +135,7 @@
           <h3>The radio</h3>
           <p>Hold <kbd>V</kbd> to talk to a friend by voice (allow the microphone once). Press <kbd>Enter</kbd> to type, or to use the reply buttons, which turn what you see into a clear sentence.</p>
           <h3>With a companion</h3>
-          <p>The companion is a bot that plays the other sibling. It walks its own half of the house, reads you its clues, and does what you tell it over the radio. Use the reply buttons, or type plain sentences like “sun up, moon down”.</p>
+          <p>The companion plays the other sibling. It walks its own half of the house, reads you its clues, and does what you tell it. Just talk: the open mic hears you, and it answers out loud. You can also hold <kbd>V</kbd>, type, or use the reply buttons.</p>
         </div>
         <div>
           <h3>Controls</h3>
@@ -135,7 +143,7 @@
             <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Move · <kbd>Shift</kbd> Run · <kbd>C</kbd> Crouch</li>
             <li><kbd>E</kbd> or click: Use · Right-click: turn back</li>
             <li><kbd>F</kbd> Torch</li>
-            <li><kbd>V</kbd> Hold to talk · <kbd>Enter</kbd> Radio</li>
+            <li><kbd>V</kbd> Hold to talk · <kbd>M</kbd> Open mic on/off · <kbd>Enter</kbd> Radio</li>
             <li><kbd>J</kbd> Journal · <kbd>H</kbd> Hint</li>
             <li><kbd>Q</kbd> Skip a line · <kbd>Esc</kbd> Pause</li>
           </ul>
@@ -172,7 +180,7 @@
       </div>
       <p class="radio-help" id="radio-help">Hold <kbd>V</kbd> to talk · <kbd>Enter</kbd> radio</p>
     </div>
-    <div class="mic-line" id="mic-line" aria-live="polite"><span class="dot"></span><span id="mic-text"></span></div>
+    <div class="mic-line" id="mic-line" aria-live="polite"><span class="dot"></span><span class="meter"><i id="mic-level"></i></span><span id="mic-text"></span></div>
     <div class="subtitle" id="subtitle"><span class="who" id="sub-who"></span><span class="text" id="sub-text"></span></div>
     <div class="toast" id="toast"></div>
     <div class="chapter-card" id="chapter-card">

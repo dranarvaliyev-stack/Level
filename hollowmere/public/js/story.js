@@ -155,6 +155,11 @@ export class Story {
     this.playingTape = null;
     this.heard = new Set();
     this.onHeard = null;
+    // Optional: (who, text) => Promise<boolean> that speaks a line aloud and resolves when done
+    // (true if it was spoken). Lines then last as long as the voice, not a reading timer.
+    this.voice = null;
+    this.hush = null; // stops the voice
+    this.onLine = null; // (speaker, text) => void, for the companion's memory
   }
 
   isPlaying(id) {
@@ -169,6 +174,7 @@ export class Story {
     this.queue = [];
     this.current = null;
     this.playingTape = null;
+    this.hush?.();
     this.ui.subtitle(null);
   }
 
@@ -192,8 +198,20 @@ export class Story {
     this.current = item;
     if (item.radio) audio.squelch(true);
     this.ui.subtitle(item.speaker, item.text, item.radio);
+    this.onLine?.(item.speaker, item.text);
     // Long enough to read comfortably: about 14 characters a second, never under 2.6 s.
-    this.timer = Math.max(2.6, 1.2 + item.text.length / 14);
+    const read = Math.max(2.6, 1.2 + item.text.length / 14);
+    this.timer = read;
+    const who = /^Elias/.test(item.speaker) ? 'elias' : /^Mira/.test(item.speaker) ? 'mira' : /^Theo/.test(item.speaker) ? 'theo' : null;
+    const p = who && this.voice ? this.voice(who, item.text) : null;
+    if (p) {
+      // Spoken: the subtitle stays up until the voice finishes (with a safety limit).
+      this.timer = 30;
+      p.then((spoken) => {
+        if (this.current !== item) return;
+        this.timer = spoken ? 0.35 : read;
+      });
+    }
   }
 
   update(dt) {
@@ -208,7 +226,9 @@ export class Story {
   }
 
   skip() {
-    if (this.current) this.timer = 0;
+    if (!this.current) return;
+    this.timer = 0;
+    this.hush?.();
   }
 
   broadcast(key, after) {

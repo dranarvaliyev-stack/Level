@@ -140,6 +140,12 @@ input:focus, select:focus { outline: none; border-color: var(--dim); }
 .mic-line.show { opacity: 1; }
 .mic-line .dot { flex: none; width: 0.55rem; height: 0.55rem; border-radius: 50%; background: #d4473a; animation: mic 1s ease-in-out infinite; }
 .mic-line.wait .dot { background: var(--dim); animation: none; }
+.mic-line .meter { display: none; flex: none; width: 2.6rem; height: 0.28rem; background: rgba(255, 255, 255, 0.14); overflow: hidden; }
+.mic-line .meter i { display: block; height: 100%; width: 0; background: #7fc48a; transition: width 0.06s linear; }
+.mic-line.live .meter { display: block; }
+.mic-line.idle { opacity: 0.78; padding: 0.25rem 0.7rem; font-size: calc(0.82rem * var(--subsize)); color: var(--dim); }
+.mic-line.idle .dot { background: #5fae6b; animation: none; }
+.mic-line.muted .dot { background: var(--dim); animation: none; }
 @keyframes mic { 50% { opacity: 0.35; } }
 .panel input[type='range'] { accent-color: var(--paper); padding: 0; }
 .panel .note { font-size: 0.84rem; color: var(--faint); }

@@ -440,6 +440,34 @@ class AudioEngine {
     return hp;
   }
 
+  /**
+   * A clean speaker chain for recorded voices: just enough band-limiting and compression to
+   * sound like it comes out of a good handset, with none of the crunch.
+   */
+  voiceChain() {
+    const ctx = this.ctx;
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 120;
+    const presence = ctx.createBiquadFilter();
+    presence.type = 'peaking';
+    presence.frequency.value = 2600;
+    presence.Q.value = 0.8;
+    presence.gain.value = 2.5;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 9000;
+    const comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -20;
+    comp.ratio.value = 2.5;
+    comp.attack.value = 0.004;
+    comp.release.value = 0.18;
+    const g = ctx.createGain();
+    g.gain.value = 1.15;
+    hp.connect(presence).connect(lp).connect(comp).connect(g).connect(this.voice);
+    return hp;
+  }
+
   // ---------- loops ----------
 
   /** Positional ambient loops: fire, boiler, hum, clock. */

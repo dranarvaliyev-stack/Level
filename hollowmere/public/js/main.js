@@ -12,7 +12,8 @@ import { OnlineNet, PeerNet, BotNet, hasServer } from './net.js';
 import { Voice } from './voice.js';
 import { BotBrain } from './bot.js';
 import { CompanionAI } from './ai.js';
-import { Listener, RadioVoice, SPEECH_ERRORS } from './speech.js';
+import { CloudVoices, Listener, RadioVoice, SPEECH_ERRORS } from './speech.js';
+import { LiveMic, OpenRecognition, LocalWhisper, MIC_ERRORS } from './mic.js';
 import { loadCharacterAsset, CharacterRig } from './characters.js';
 import { RadioPad } from './radiopad.js';
 import { makeSolution } from '../shared/logic.js';
@@ -23,7 +24,7 @@ const NAME = (c) => CHARACTERS_INFO[c]?.short || c;
 
 // ---------- settings ----------
 
-const DEFAULTS = { quality: guessQuality(), sens: 1, fov: 72, master: 0.9, music: 0.55, voice: 1, text: 1, fps: true, invert: false, name: '', speak: true };
+const DEFAULTS = { quality: guessQuality(), sens: 1, fov: 72, master: 0.9, music: 0.55, voice: 1, text: 1, fps: true, invert: false, name: '', speak: true, handsFree: true };
 const settings = { ...DEFAULTS, ...JSON.parse(localStorage.getItem('hollowmere.settings') || '{}') };
 delete settings.tts;
 const params = new URLSearchParams(location.search);
@@ -38,10 +39,24 @@ applyTextSize();
 
 // Talking with the companion: its understanding, your microphone, and its voice.
 const companionAI = new CompanionAI();
+const cloudVoices = new CloudVoices();
 const listener = new Listener();
-const radioVoice = new RadioVoice();
+const radioVoice = new RadioVoice(cloudVoices); // the companion
+const narrator = new RadioVoice(cloudVoices); // Grandpa's broadcasts and tapes
+radioVoice.yieldTo = narrator; // the companion waits for Grandpa to finish a line
+const liveMic = new LiveMic(() => {
+  audio.init();
+  return audio.ctx;
+});
+const openRec = new OpenRecognition();
+const whisper = new LocalWhisper();
+const ears = { on: false, method: null, busy: 0, error: null, spoken: [] };
 function applyVoiceVolume() {
-  radioVoice.volume = settings.speak ? Math.min(1, settings.master * settings.voice) : 0;
+  // Real voices go through the game's voice channel (already scaled by the volume sliders).
+  for (const v of [radioVoice, narrator]) {
+    v.volume = settings.speak ? 1 : 0;
+    v.synthVolume = Math.min(1, settings.master * settings.voice);
+  }
 }
 applyVoiceVolume();
 
@@ -189,6 +204,10 @@ async function boot() {
 
   story = new Story({ ui, character: () => game.character });
   story.onHeard = () => updateJournal();
+  // Grandpa speaks in a real recorded voice when one is available (never a synthetic one).
+  story.voice = (who, text) => (settings.speak !== false && narrator.real ? narrator.speak(who, text, { browser: false }) : null);
+  story.hush = () => narrator.cancel();
+  story.onLine = (speaker, text) => game.bot?.note(/^Elias/.test(speaker) ? 'Elias (recorded)' : speaker, text);
   puzzles = new Puzzles(world, {
     send: (a) => game.net && game.net.send({ t: 'action', a }),
     character: () => game.character,
@@ -454,9 +473,23 @@ function openSettings() {
   $('set-fps').checked = settings.fps;
   $('set-invert').checked = settings.invert;
   $('set-speak').checked = settings.speak !== false;
+  $('set-handsfree').checked = settings.handsFree !== false;
   $('set-aikey').value = companionAI.key;
+  $('set-elkey').value = cloudVoices.keys.elevenlabs || '';
+  $('set-fishkey').value = cloudVoices.keys.fish || '';
   aiStatus();
+  voiceStatus();
   show('settings');
+}
+
+async function voiceStatus() {
+  const el = $('voice-status');
+  await cloudVoices.checking;
+  const name = { elevenlabs: 'ElevenLabs', fish: 'Fish Audio' }[cloudVoices.provider];
+  const voices = cloudVoices.mode === 'server' ? `Voices: real recorded voices from ${name}, through this game server.` : cloudVoices.mode === 'key' ? `Voices: real recorded voices from ${name}, with your key.` : 'Voices: this browser’s built-in voices. An ElevenLabs or Fish Audio key below gives every character a real human voice.';
+  const how = earsMethod();
+  const hearing = how === 'cloud' ? `Hearing you: ${name} speech recognition (any browser).` : how === 'browser' ? 'Hearing you: this browser’s speech recognition.' : 'Hearing you: Whisper, on this computer (a one-time 80 MB download).';
+  el.textContent = `${voices} ${hearing}`;
 }
 
 async function aiStatus() {
@@ -481,9 +514,24 @@ function closeSettings() {
     fps: $('set-fps').checked,
     invert: $('set-invert').checked,
     speak: $('set-speak').checked,
+    handsFree: $('set-handsfree').checked,
   });
   const key = $('set-aikey').value.trim();
   if (key !== companionAI.key) companionAI.key = key;
+  const vk = { elevenlabs: $('set-elkey').value.trim(), fish: $('set-fishkey').value.trim() };
+  if (vk.elevenlabs !== (cloudVoices.keys.elevenlabs || '') || vk.fish !== (cloudVoices.keys.fish || '')) {
+    cloudVoices.keys = vk;
+    if (ears.on) restartEars();
+  }
+  if (game.mode === 'playing' && game.net?.kind === 'bot') {
+    if (settings.handsFree && !ears.on) startEars();
+    else if (!settings.handsFree && ears.on) stopEars();
+    liveMic.auto = settings.handsFree;
+  }
+  if (!settings.speak) {
+    radioVoice.cancel();
+    narrator.cancel();
+  }
   applyVoiceVolume();
   saveSettings();
   applyTextSize();
@@ -553,6 +601,8 @@ function leaveGame() {
   game.voice?.stop();
   listener.cancel();
   radioVoice.cancel();
+  narrator.cancel();
+  stopEars();
   micLine(null);
   game.botThinking = false;
   game.net = null;
@@ -753,7 +803,11 @@ function onChat(m) {
   const who = mine ? 'You' : m.from === 'mira' || m.from === 'theo' ? NAME(m.from) : m.name;
   radioLog(who, m.text, m.from === 'mira' || m.from === 'theo' ? m.from : '');
   if (mine) return;
-  if (game.net?.kind === 'bot' && (m.from === 'mira' || m.from === 'theo')) radioVoice.speak(m.from, m.text);
+  if (game.net?.kind === 'bot' && (m.from === 'mira' || m.from === 'theo')) {
+    ears.spoken.push(m.text);
+    if (ears.spoken.length > 4) ears.spoken.shift();
+    radioVoice.speak(m.from, m.text);
+  }
   audio.squelch(true);
   setTimeout(() => audio.squelch(false), 220);
   radioLed('rx', 700);
@@ -825,7 +879,7 @@ function startGame(view) {
   $('hud').classList.remove('cinematic');
   $('objective').style.opacity = '';
   const bot = game.net?.kind === 'bot';
-  $('radio-help').innerHTML = bot && !listener.supported ? '<kbd>Enter</kbd> radio: type, or use the reply buttons' : 'Hold <kbd>V</kbd> to talk · <kbd>Enter</kbd> radio';
+  $('radio-help').innerHTML = bot ? 'Just talk · <kbd>V</kbd> hold to talk · <kbd>M</kbd> mic · <kbd>Enter</kbd> type' : 'Hold <kbd>V</kbd> to talk · <kbd>Enter</kbd> radio';
   updatePartnerLabel();
   updateObjective(true);
   updateJournal();
@@ -855,11 +909,13 @@ function startGame(view) {
   });
   const sib = game.character === 'mira' ? 'brother' : 'sister';
   if (bot) {
-    const how = listener.supported ? 'Hold V and talk to answer, or press Enter to type' : 'Press Enter to answer';
+    const how = settings.handsFree ? 'The mic is open: just talk to answer. Press M to mute it, or Enter to type' : 'Hold V and talk to answer, or press Enter to type';
     radioLog(null, `You are ${NAME(game.character)}. Your ${sib} ${NAME(OTHER[game.character])} is on the radio. ${how}.`, 'sys');
     companionAI.checking.then(() => {
-      if (!companionAI.mode && listener.supported) radioLog(null, 'Tip: with a Claude API key in Settings, you can say anything and be understood. Without one, use short phrases like “sun up, moon down”.', 'sys');
+      if (!companionAI.mode) radioLog(null, 'Tip: with Claude on the game server or a Claude API key in Settings, you can talk about anything and be understood. Without one, use short phrases like “sun up, moon down”.', 'sys');
     });
+    liveMic.auto = settings.handsFree !== false;
+    if (settings.handsFree !== false) startEars();
   }
   else radioLog(null, `You are ${NAME(game.character)}. Hold V to talk to your ${sib}, or press Enter to type.`, 'sys');
   askLock();
@@ -1195,6 +1251,7 @@ function bindInput() {
     if (e.code === 'KeyE') useHover(0);
     if (e.code === 'KeyF') player.toggleTorch();
     if (e.code === 'KeyV') setPTT(true);
+    if (e.code === 'KeyM' && game.net?.kind === 'bot') toggleOpenMic();
     if (e.code === 'Enter' || e.code === 'NumpadEnter') {
       e.preventDefault();
       openChat();
@@ -1236,29 +1293,232 @@ async function setPTT(on) {
 }
 
 /**
- * Holding V with the companion: your words are turned into text as you speak (shown above the
- * subtitles), and sent over the radio when you let go, as if you had typed them.
+ * Talking to the companion. Your words reach it one of three ways, best first:
+ *   'cloud'   ElevenLabs / Fish Audio hear a recording of what you said (any browser);
+ *   'browser' the browser's own speech recognition (Chrome, Edge, Safari);
+ *   'whisper' Whisper running in this browser (downloads once, then works offline).
+ * With the open mic you just talk; holding V does the same on demand.
+ */
+function earsMethod() {
+  if (ears.forced) return ears.forced;
+  if (cloudVoices.canHear) return 'cloud';
+  if (openRec.supported) return 'browser';
+  return 'whisper';
+}
+
+async function startEars() {
+  if (game.net?.kind !== 'bot' || game.mode !== 'playing' || ears.on || ears.starting) return;
+  ears.starting = true;
+  try {
+    await cloudVoices.checking;
+    const method = earsMethod();
+    if (method === 'browser' && settings.handsFree === false) return; // V uses the one-shot listener
+    ears.method = method;
+    ears.error = null;
+    if (method === 'browser' && settings.handsFree !== false) {
+      openRec.onPhrase = (t) => heard(t, 'browser');
+      openRec.onWords = (t) => {
+        ears.interim = t;
+        micState();
+      };
+      if (!openRec.start()) return earsFailed('unsupported');
+      // The level meter and the mic permission come from our own capture, too.
+      liveMic.auto = false;
+      await liveMic.start();
+    } else if (method !== 'browser') {
+      liveMic.auto = settings.handsFree !== false;
+      liveMic.onUtterance = (wav) => transcribe(wav);
+      liveMic.onState = () => micState();
+      liveMic.onStartSpeech = () => {
+        // Talking over the companion stops it, like on a real radio.
+        if (radioVoice.speaking) radioVoice.cancel();
+        micState();
+      };
+      if (!(await liveMic.start())) return earsFailed(liveMic.error);
+      if (method === 'whisper') warmWhisper();
+    }
+    ears.on = true;
+    micState();
+  } finally {
+    ears.starting = false;
+  }
+}
+
+function stopEars() {
+  ears.on = false;
+  ears.interim = '';
+  openRec.stop();
+  liveMic.stop();
+  micState();
+}
+
+function restartEars() {
+  stopEars();
+  ears.forced = null;
+  startEars();
+}
+
+function earsFailed(code) {
+  ears.on = false;
+  ears.error = code;
+  openRec.stop();
+  liveMic.stop();
+  ui.toast(MIC_ERRORS[code] || SPEECH_ERRORS[code] || 'The microphone did not start. Press M to try again, or Enter to type.', 6000);
+  micState();
+}
+
+function toggleOpenMic() {
+  const open = ears.on && (ears.method === 'browser' ? openRec.on : liveMic.auto);
+  settings.handsFree = !open;
+  saveSettings();
+  stopEars();
+  if (settings.handsFree) startEars().then(() => ears.on && ui.toast('Open mic on: just talk.', 2000));
+  else ui.toast('Open mic off. Hold V to talk.', 2400);
+}
+
+function warmWhisper() {
+  if (whisper.ready || whisper.failed) return;
+  let shown = -1;
+  whisper.onProgress = (p) => {
+    const pct = Math.round((p.loaded / p.total) * 100);
+    if (pct >= shown + 10 || pct === 100) {
+      shown = pct;
+      micLine(`Getting speech recognition ready (one time): ${pct}%`, true);
+    }
+  };
+  whisper
+    .load()
+    .then(() => {
+      micState();
+      ui.toast('Speech recognition is ready. Just talk.', 2600);
+    })
+    .catch((e) => {
+      console.warn('Whisper:', e?.message || e);
+      ui.toast('Speech recognition could not load here. Press Enter to type.', 5000);
+      stopEars();
+    });
+}
+
+async function transcribe(wav) {
+  ears.busy++;
+  micState();
+  let text = '';
+  try {
+    text = ears.method === 'cloud' ? await cloudVoices.hear(wav) : await whisper.hear(wav);
+  } catch (e) {
+    console.warn('Speech to text:', e?.status || '', e?.message || e);
+    if (ears.method === 'cloud' && !cloudVoices.canHear) {
+      // The voice service stopped answering: carry on with what this browser can do.
+      ears.forced = openRec.supported ? 'browser' : 'whisper';
+      ears.busy = 0;
+      ui.toast('Speech recognition switched to this browser.', 3000);
+      stopEars();
+      startEars();
+      return;
+    }
+  }
+  ears.busy = Math.max(0, ears.busy - 1);
+  heard(text, ears.method);
+  micState();
+}
+
+// What a microphone hears in a quiet room when nobody speaks, or Whisper's guesses at silence.
+const NOT_SPEECH = /^(uh+|um+|hm+|mm+|ah+|oh|you|thank you\.?|thanks for watching!?|\.+|\s*)$/i;
+
+/** Words that came from you: send them over the radio, unless it was the companion's own echo. */
+function heard(raw, method) {
+  const text = String(raw || '').replace(/\[[^\]]*\]|\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim();
+  ears.interim = '';
+  if (!text || NOT_SPEECH.test(text) || game.mode !== 'playing' || game.net?.kind !== 'bot') return micState();
+  // A speaker next to the microphone: drop what is just the companion's last line coming back.
+  const words = (t) => t.toLowerCase().replace(/[^a-z0-9' ]/g, ' ').split(/\s+/).filter(Boolean);
+  const mine = words(text);
+  for (const line of ears.spoken) {
+    const theirs = new Set(words(line));
+    const same = mine.filter((w) => theirs.has(w)).length;
+    if (mine.length >= 3 && same / mine.length > 0.75) return micState();
+  }
+  if (method === 'browser' && radioVoice.speaking) radioVoice.cancel();
+  sendChat(text.charAt(0).toUpperCase() + text.slice(1));
+  micState();
+}
+
+/** The line above the subtitles: what the microphone is doing right now. */
+function micState() {
+  if (game.mode !== 'playing' || game.net?.kind !== 'bot') return micLine(null);
+  if (pttHeld && ears.method === 'browser') return; // the hold-to-talk path draws its own line
+  if (!ears.on) {
+    if (ears.error) return micLine('Mic off. Press M to try again, or Enter to type.', true, 'muted');
+    return micLine(null);
+  }
+  if (ears.method === 'browser') {
+    if (ears.interim) return micLine(ears.interim, false, 'live');
+    return micLine(game.botThinking ? 'Listening…' : 'Listening. Just talk.', false, 'idle live');
+  }
+  if (liveMic.state === 'hearing') return micLine('Hearing you…', false, 'live');
+  if (ears.busy > 0) return micLine('…', true, 'live');
+  if (ears.method === 'whisper' && !whisper.ready) return;
+  return micLine(liveMic.auto ? 'Listening. Just talk.' : 'Hold V to talk.', false, 'idle live');
+}
+
+/**
+ * Holding V with the companion. With a recorder (cloud or Whisper) it records until you let
+ * go; with the browser's recognition, your words show above the subtitles as you speak.
  */
 let pttHeld = false;
 async function companionPTT(on) {
   if (game.mode !== 'playing' || game.chatOpen) return;
-  if (on) {
-    if (pttHeld) return;
-    if (!listener.supported) {
-      if (!game.sttWarned) ui.toast('This browser cannot turn speech into words (Chrome, Edge and Safari can). Type instead.', 4200);
-      game.sttWarned = true;
-      openChat();
+  const method = ears.on ? ears.method : (await cloudVoices.checking, earsMethod());
+  if (method !== 'browser' || !listener.supported) {
+    if (on) {
+      if (pttHeld) return;
+      pttHeld = true;
+      if (!ears.on) {
+        const auto = settings.handsFree !== false;
+        await startEars();
+        liveMic.auto = auto;
+        if (!ears.on) {
+          pttHeld = false;
+          openChat();
+          return;
+        }
+      }
+      radioVoice.cancel();
+      liveMic.hold(true);
+      player.view.talk = 1;
+      radioLed('tx');
+      audio.squelch(true);
+      micState();
       return;
     }
+    if (!pttHeld) return;
+    pttHeld = false;
+    liveMic.hold(false);
+    player.view.talk = 0;
+    radioLed(null);
+    audio.squelch(false);
+    micState();
+    return;
+  }
+  // The browser's recognition. With the open mic it is already listening.
+  if (ears.on && openRec.on) {
+    if (on && !game.openMicTold) {
+      game.openMicTold = true;
+      ui.toast('The mic is open: just talk. (M turns it off.)', 2600);
+    }
+    return;
+  }
+  if (on) {
+    if (pttHeld) return;
     pttHeld = true;
     radioVoice.cancel(); // talking over the companion stops it, like on a real radio
-    const ok = listener.start((words) => micLine(words || '…'));
+    const ok = listener.start((words) => micLine(words || '…', false, 'live'));
     if (!ok) {
       pttHeld = false;
       openChat();
       return;
     }
-    micLine('…');
+    micLine('…', false, 'live');
     player.view.talk = 1;
     radioLed('tx');
     audio.squelch(true);
@@ -1271,7 +1531,7 @@ async function companionPTT(on) {
   audio.squelch(false);
   micLine('…', true);
   const text = await listener.stop();
-  micLine(null);
+  micState();
   if (listener.error) {
     ui.toast(SPEECH_ERRORS[listener.error] || 'The microphone did not work. Press Enter to type.', 4200);
     return;
@@ -1279,11 +1539,12 @@ async function companionPTT(on) {
   if (text) sendChat(text.charAt(0).toUpperCase() + text.slice(1));
 }
 
-function micLine(text, waiting = false) {
+function micLine(text, waiting = false, kind = '') {
   const el = $('mic-line');
   if (!el) return;
   el.classList.toggle('show', !!text);
   el.classList.toggle('wait', waiting);
+  for (const k of ['idle', 'live', 'muted']) el.classList.toggle(k, !!text && kind.split(' ').includes(k));
   if (text) $('mic-text').textContent = text;
 }
 
@@ -1384,6 +1645,7 @@ function loop() {
     audio.setOutdoorness(x > 12.3 && y > -1 ? 1.4 : y < -2 ? 0.12 : x > -1.6 ? 1 : 0.5);
     if (game.partnerLineT > 0) {
       game.partnerLineT -= dt;
+      if (game.partnerLineT <= 0 && radioVoice.speaking) game.partnerLineT = 0.2; // still talking
       if (game.partnerLineT <= 0 && !story.busy) ui.subtitle(null);
     }
   } else if (game.mode === 'ending' && game.ending) {
@@ -1396,6 +1658,24 @@ function loop() {
   }
 
   game.bot?.update(dt);
+  if (ears.on) {
+    const busyVoice = radioVoice.speaking || narrator.speaking;
+    const away = game.mode !== 'playing' || game.chatOpen || $('settings').classList.contains('show');
+    liveMic.paused = away;
+    liveMic.raised = busyVoice;
+    openRec.paused = away || busyVoice;
+    const lvl = $('mic-level');
+    if (lvl) lvl.style.width = `${Math.round(Math.min(1, liveMic.level * 1.6) * 100)}%`;
+    if (ears.method === 'browser' && !openRec.on && !away) {
+      // Recognition gave up (blocked, or the service is unreachable): try another way to hear.
+      const err = openRec.error;
+      stopEars();
+      if (err === 'network' || err === 'service-not-allowed' || err === 'language-not-supported') {
+        ears.forced = 'whisper';
+        startEars();
+      } else earsFailed(err);
+    }
+  }
   world.update(dt, t);
   puzzles.update(dt, t);
   story.update(dt);

@@ -1,5 +1,11 @@
-// Talking to the companion out loud: your voice to words (the browser's speech recognition),
-// and its words to a voice (the browser's speech synthesis), picked and tuned per sibling.
+// Talking to the companion out loud.
+//   Your voice to words: ElevenLabs or Fish Audio when available (any browser), else the
+//   browser's own speech recognition (Chrome, Edge, Safari). See mic.js for the open mic.
+//   Its words to a voice: recorded human voices from ElevenLabs or Fish Audio for Mira, Theo
+//   and Grandpa Elias; the browser's speech synthesis only as a last resort.
+
+import { audio } from './audio.js';
+import { tts, stt } from '../shared/voicecloud.js';
 
 // ---------- your voice, to words ----------
 
@@ -94,7 +100,108 @@ export const SPEECH_ERRORS = {
   'language-not-supported': 'Speech recognition does not support your language here. Press Enter to type.',
 };
 
-// ---------- its words, to a voice ----------
+// ---------- real voices: ElevenLabs or Fish Audio ----------
+
+const VKEY = 'hollowmere.voiceKeys';
+
+/**
+ * Where real voices and transcription come from, best first: the game server (its own key),
+ * then a key pasted in Settings and used straight from this browser.
+ */
+export class CloudVoices {
+  constructor() {
+    this.server = null; // provider name the server offers, or false
+    this.failures = 0;
+    this.sttFailures = 0;
+    this.checking = this.check();
+  }
+
+  get keys() {
+    try {
+      return JSON.parse(localStorage.getItem(VKEY) || '{}') || {};
+    } catch {
+      return {};
+    }
+  }
+
+  set keys(v) {
+    try {
+      const clean = {};
+      for (const p of ['elevenlabs', 'fish']) if (v?.[p]?.trim()) clean[p] = v[p].trim();
+      localStorage.setItem(VKEY, JSON.stringify(clean));
+    } catch {}
+    this.failures = 0;
+    this.sttFailures = 0;
+  }
+
+  async check() {
+    try {
+      const r = await fetch('api/voice', { cache: 'no-store' });
+      this.server = (r.ok && (await r.json()).voice) || false;
+    } catch {
+      this.server = false;
+    }
+    return this.server;
+  }
+
+  /** 'server', 'key' or null. */
+  get mode() {
+    if (this.failures >= 3) return null;
+    if (this.server) return 'server';
+    const k = this.keys;
+    return k.elevenlabs || k.fish ? 'key' : null;
+  }
+
+  get provider() {
+    if (this.mode === 'server') return this.server;
+    if (this.mode === 'key') return this.keys.elevenlabs ? 'elevenlabs' : 'fish';
+    return null;
+  }
+
+  get canHear() {
+    return !!this.mode && this.sttFailures < 3;
+  }
+
+  /** The MP3 for one line, as bytes. Throws on failure. */
+  async line(who, text, prev, signal) {
+    let r;
+    if (this.mode === 'server') {
+      r = await fetch('api/tts', { method: 'POST', signal, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ who, text, prev }) });
+      if (r.status === 503) {
+        this.server = false;
+        throw Object.assign(new Error('voice off'), { status: 503 });
+      }
+      if (!r.ok) throw Object.assign(new Error(`voice ${r.status}`), { status: r.status });
+    } else {
+      const provider = this.provider;
+      r = await tts({ provider, key: this.keys[provider], who, text, prev, signal });
+    }
+    return r.arrayBuffer();
+  }
+
+  /** Recorded speech (a WAV Blob) to words. Throws on failure. */
+  async hear(blob, lang = navigator.language || 'en') {
+    try {
+      let text;
+      if (this.mode === 'server') {
+        const r = await fetch(`api/stt?lang=${encodeURIComponent(lang)}`, { method: 'POST', headers: { 'content-type': blob.type || 'audio/wav' }, body: blob });
+        if (!r.ok) throw Object.assign(new Error(`stt ${r.status}`), { status: r.status });
+        text = (await r.json()).text || '';
+      } else {
+        const provider = this.provider;
+        text = await stt({ provider, key: this.keys[provider], audio: blob, lang });
+      }
+      this.sttFailures = 0;
+      return text;
+    } catch (e) {
+      this.sttFailures++;
+      if (e?.status === 401 || e?.status === 403) this.sttFailures = 3;
+      throw e;
+    }
+  }
+}
+
+// ---------- the browser's own voices, a last resort ----------
 
 // Voices people tend to find most natural, best first, by sibling. Names differ per system:
 // Edge and Windows have the "Online (Natural)" voices, Chrome has Google's, Apple has its own.
@@ -102,20 +209,37 @@ const PREFER = {
   mira: [/\b(ava|aria|jenny|emma|michelle|ana|sonia|libby|maisie)\b.*(natural|online|neural)/i, /(natural|neural|online).*\b(female|woman)\b/i, /google uk english female/i, /google us english/i, /\b(samantha|karen|moira|tessa|serena|zira|susan|hazel|kate)\b/i, /female|woman/i],
   theo: [/\b(andrew|brian|guy|eric|ryan|christopher|roger|steffan|thomas)\b.*(natural|online|neural)/i, /(natural|neural|online).*\b(male|man)\b/i, /google uk english male/i, /\b(daniel|alex|aaron|arthur|fred|david|mark|george|james|oliver)\b/i, /\bmale\b|\bman\b/i],
 };
-// They are young: a little higher than the base voice, and natural pace.
-const TUNE = { mira: { pitch: 1.18, rate: 1.04 }, theo: { pitch: 1.06, rate: 1.0 } };
+PREFER.elias = PREFER.theo;
+const TUNE = { mira: { pitch: 1.05, rate: 1.0 }, theo: { pitch: 0.98, rate: 1.0 }, elias: { pitch: 0.85, rate: 0.9 } };
 
+/**
+ * Says lines in a character's voice, one after another. Real voices are fetched as soon as a
+ * line is queued, so the next one is ready while the current one plays.
+ */
 export class RadioVoice {
-  constructor() {
-    this.supported = typeof speechSynthesis !== 'undefined' && typeof SpeechSynthesisUtterance !== 'undefined';
+  constructor(cloud = new CloudVoices()) {
+    this.cloud = cloud;
+    this.synth = typeof speechSynthesis !== 'undefined' && typeof SpeechSynthesisUtterance !== 'undefined';
     this.voices = [];
     this.picked = {};
     this.volume = 1;
-    this.speakingCount = 0;
-    if (this.supported) {
+    this.queue = [];
+    this.playing = null;
+    this.lastText = {};
+    this.lastSource = null; // 'cloud' or 'browser', for the status line
+    if (this.synth) {
       this.load();
       speechSynthesis.addEventListener?.('voiceschanged', () => this.load());
     }
+  }
+
+  /** Browser voices are only for the siblings: Grandpa only ever speaks in a real voice. */
+  get supported() {
+    return !!this.cloud.mode || this.synth;
+  }
+
+  get real() {
+    return !!this.cloud.mode;
   }
 
   load() {
@@ -123,7 +247,6 @@ export class RadioVoice {
     this.picked = {};
   }
 
-  /** The best voice for a sibling, in the player's language if there is one, else English. */
   voiceFor(character) {
     if (this.picked[character] !== undefined) return this.picked[character];
     const lang = (navigator.language || 'en').slice(0, 2).toLowerCase();
@@ -134,7 +257,7 @@ export class RadioVoice {
     let bestScore = -Infinity;
     for (const v of list) {
       let s = 0;
-      PREFER[character].forEach((re, i) => re.test(v.name) && (s = Math.max(s, 60 - i * 8)));
+      (PREFER[character] || PREFER.mira).forEach((re, i) => re.test(v.name) && (s = Math.max(s, 60 - i * 8)));
       if (PREFER[other].some((re, i) => i < 3 && re.test(v.name))) s -= 40;
       if (/natural|neural|online|premium|enhanced/i.test(v.name)) s += 12;
       if (/google/i.test(v.name)) s += 6;
@@ -145,53 +268,139 @@ export class RadioVoice {
         best = v;
       }
     }
-    // Both siblings on one voice: keep it, and let pitch tell them apart.
     this.picked[character] = best;
     return best;
   }
 
   get speaking() {
-    return this.speakingCount > 0;
+    return !!this.playing || this.queue.length > 0;
   }
 
-  /** Say a line in a sibling's voice. Returns a promise that resolves when it is done. */
-  speak(character, text, { onStart, onEnd } = {}) {
-    if (!this.supported || !text || this.volume <= 0) return Promise.resolve();
-    const u = new SpeechSynthesisUtterance(clean(text));
-    const v = this.voiceFor(character);
+  /**
+   * Say a line. Resolves when it has been spoken (or skipped). `browser: false` keeps a line
+   * silent rather than read by a synthetic voice (Grandpa's tapes).
+   */
+  speak(character, text, { onStart, onEnd, browser = true } = {}) {
+    if (!text || this.volume <= 0) return Promise.resolve(false);
+    return new Promise((resolve) => {
+      const item = { who: character, text, onStart, onEnd, browser, resolve, abort: new AbortController(), audio: null };
+      if (this.cloud.mode) {
+        const prev = this.lastText[character] || '';
+        this.lastText[character] = text;
+        item.audio = this.cloud.line(character, text, prev, item.abort.signal).catch((e) => {
+          if (!item.abort.signal.aborted) {
+            this.cloud.failures++;
+            console.warn('Voice unavailable:', e?.status || '', e?.message || e);
+          }
+          return null;
+        });
+      }
+      this.queue.push(item);
+      if (!this.playing) this.next();
+    });
+  }
+
+  async next() {
+    const item = this.queue.shift();
+    if (!item) {
+      this.playing = null;
+      return;
+    }
+    this.playing = item;
+    let spoken = false;
+    try {
+      const bytes = item.audio ? await item.audio : null;
+      // Someone else on the channel (Grandpa's broadcast): wait for them to finish.
+      while (this.yieldTo?.speaking && this.playing === item) await new Promise((r) => setTimeout(r, 150));
+      if (this.playing !== item) return; // cancelled while it was on its way
+      if (bytes && bytes.byteLength > 200) spoken = await this.playBytes(item, bytes);
+      if (!spoken && item.browser && this.synth && this.playing === item) spoken = await this.playSynth(item);
+    } catch (e) {
+      console.warn('Voice playback:', e?.message || e);
+    }
+    if (this.playing !== item) return;
+    item.onEnd?.();
+    item.resolve(spoken);
+    this.next();
+  }
+
+  async playBytes(item, bytes) {
+    audio.init();
+    const ctx = audio.ctx;
+    if (!ctx) return false;
+    if (ctx.state === 'suspended') await ctx.resume().catch(() => {});
+    let buf;
+    try {
+      buf = await ctx.decodeAudioData(bytes.slice(0));
+    } catch {
+      return false;
+    }
+    if (this.playing !== item) return false;
+    if (!this.chain) this.chain = audio.voiceChain();
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const g = ctx.createGain();
+    g.gain.value = Math.min(1.5, this.volume);
+    src.connect(g).connect(this.chain);
+    item.stop = () => {
+      try {
+        src.stop();
+      } catch {}
+    };
+    this.lastSource = 'cloud';
+    item.onStart?.();
+    await new Promise((res) => {
+      src.onended = res;
+      item.cut = res;
+      src.start();
+    });
+    return true;
+  }
+
+  playSynth(item) {
+    const u = new SpeechSynthesisUtterance(clean(item.text));
+    const v = this.voiceFor(item.who);
     if (v) {
       u.voice = v;
       u.lang = v.lang;
     }
-    const tune = TUNE[character] || TUNE.mira;
+    const tune = TUNE[item.who] || TUNE.mira;
     u.pitch = tune.pitch;
     u.rate = tune.rate;
-    u.volume = Math.min(1, this.volume);
-    this.speakingCount++;
+    u.volume = Math.min(1, this.synthVolume ?? this.volume);
+    this.lastSource = 'browser';
     return new Promise((resolve) => {
       let ended = false;
       const end = () => {
         if (ended) return;
         ended = true;
-        this.speakingCount = Math.max(0, this.speakingCount - 1);
-        onEnd?.();
-        resolve();
+        resolve(true);
       };
-      u.onstart = () => onStart?.();
+      item.cut = end;
+      item.stop = () => speechSynthesis.cancel();
+      u.onstart = () => item.onStart?.();
       u.onend = end;
       u.onerror = end;
       // Some browsers never fire onend for a cancelled or stuck line: give up after a while.
-      setTimeout(end, 2500 + text.length * 120);
+      setTimeout(end, 2500 + item.text.length * 120);
       speechSynthesis.speak(u);
-      // Chrome pauses long speech after ~15 s unless it is nudged.
       if (speechSynthesis.paused) speechSynthesis.resume();
     });
   }
 
+  /** Stop talking now and drop everything queued. */
   cancel() {
-    if (!this.supported) return;
-    speechSynthesis.cancel();
-    this.speakingCount = 0;
+    const all = [this.playing, ...this.queue].filter(Boolean);
+    this.queue = [];
+    this.playing = null;
+    for (const it of all) {
+      it.abort.abort();
+      it.stop?.();
+      it.cut?.();
+      it.onEnd?.();
+      it.resolve(false);
+    }
+    if (this.synth) speechSynthesis.cancel();
   }
 }
 

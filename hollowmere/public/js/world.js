@@ -292,6 +292,21 @@ export class World {
         if (axis === 'x') make(o.w, 0.02, jambT, o.at, y + top, jambOff);
         else make(jambT, 0.02, o.w, jambOff, y + top, o.at);
       }
+      // Neighbouring rooms stand 2T apart (two walls back to back). A doorway needs floor
+      // across that gap, or there is nothing to stand on and nobody can walk through.
+      if (o.door && o.bottom === 0) {
+        const a = fixed + inward * 0.06;
+        const b = fixed - inward * (T * 2 + 0.06);
+        const lo = Math.min(a, b);
+        const hi = Math.max(a, b);
+        const w = o.w + 0.04;
+        if (axis === 'x') this.floor(o.at - w / 2, o.at + w / 2, lo, hi, y, 'wood');
+        else this.floor(lo, hi, o.at - w / 2, o.at + w / 2, y, 'wood');
+        const sill = P.mesh(P.rbox(axis === 'x' ? w : hi - lo, 0.03, axis === 'x' ? hi - lo : w, 0.008), o.sill || this.M.wood);
+        sill.position.set(axis === 'x' ? o.at : (lo + hi) / 2, y + 0.006, axis === 'x' ? (lo + hi) / 2 : o.at);
+        sill.castShadow = false;
+        this.zones[zone].add(sill);
+      }
     }
   }
 
