@@ -124,7 +124,10 @@ export function shaftMaterial(color = new THREE.Color(0.55, 0.65, 0.9), strength
         float along = pow(1.0 - vUv.y, 1.6);
         float edge = sin(vUv.x * 3.14159);
         float dust = 0.65 + 0.7 * fbm(vWorld.xz * 1.5 + vec2(0.0, vWorld.y) + uTime * 0.05);
-        float a = along * edge * dust * (uStrength + uFlash * 0.5);
+        // Fade faces seen edge-on, so the beam reads as soft volume rather than a lit slab.
+        vec3 n = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
+        float facing = abs(dot(n, normalize(cameraPosition - vWorld)));
+        float a = along * edge * dust * smoothstep(0.05, 0.6, facing) * (uStrength + uFlash * 0.5);
         gl_FragColor = vec4(uColor * a, a);
       }
     `,

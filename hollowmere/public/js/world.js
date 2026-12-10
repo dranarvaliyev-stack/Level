@@ -120,7 +120,7 @@ export function makeMaterials(lib) {
   M.preserveB = std({ color: 0xb87a1e, roughness: 0.4 });
   M.tin = std({ color: 0x8a8070, metalness: 0.8, roughness: 0.5 });
   M.cardboard = std({ color: 0x8a6a48, roughness: 1 });
-  M.sheet = std({ color: 0xd8d2c4, roughness: 1 });
+  M.sheet = std({ color: 0x9d968a, roughness: 0.95, side: THREE.DoubleSide });
   M.terracotta = std({ color: 0x9a4a2e, roughness: 0.9 });
   M.leaf = std({ color: 0x2f5a2a, roughness: 0.7, side: THREE.DoubleSide });
   M.foliage = std({ normalMap: lib.grass.normalMap, normalScale: new THREE.Vector2(1.6, 1.6), color: 0x2a4422, vertexColors: true, roughness: 0.85 });
@@ -331,6 +331,15 @@ export class World {
     m.castShadow = true;
     m.receiveShadow = true;
     this.zones[zone].add(m);
+    // A thin plane is too close to what hangs under it (crown mouldings, tall shelves): within
+    // the moon's shadow bias, moonlight leaks through it as bright slivers. A shadow-only slab
+    // above it gives the ceiling some thickness for the light without changing what you see.
+    if (!this.shadowSlabMat) this.shadowSlabMat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, side: THREE.DoubleSide });
+    const slab = new THREE.Mesh(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2), this.shadowSlabMat);
+    slab.position.set((x0 + x1) / 2, y + 0.3, (z0 + z1) / 2);
+    slab.castShadow = true;
+    slab.receiveShadow = false;
+    this.zones[zone].add(slab);
     return m;
   }
 
@@ -1215,8 +1224,10 @@ export class World {
     shape.lineTo(s.x0, s.yBottom);
     shape.closePath();
     const sg = new THREE.ShapeGeometry(shape);
+    // Same brick scale as the walls (one texture repeat per 1.4 m).
+    const suv = sg.attributes.uv;
+    for (let i = 0; i < suv.count; i++) suv.setXY(i, suv.getX(i) / 1.4, suv.getY(i) / 1.4);
     const sm = P.mesh(sg, M.brick, 0, 0, s.z0 - 0.08);
-    sm.material = M.concrete;
     g.add(sm);
     const sm2 = sm.clone();
     sm2.rotation.y = Math.PI;

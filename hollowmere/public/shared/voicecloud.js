@@ -43,6 +43,9 @@ export const KEYTERMS = ['Mira', 'Theo', 'Elias', 'Rose', 'Hollowmere', 'sun', '
 /** One spoken line, cleaned for a voice: no curly quotes, stage dashes or shouting caps. */
 export function speakable(text) {
   return String(text || '')
+    // Stage directions (*static*, [sighs]) are not words to say.
+    .replace(/\*[^*]{0,40}\*|\[[^\]]{0,40}\]/g, ' ')
+    .replace(/[*_#]/g, '')
     .replace(/[“”"]/g, '')
     .replace(/[‘’]/g, "'")
     .replace(/…/g, '...')

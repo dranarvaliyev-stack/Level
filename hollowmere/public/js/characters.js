@@ -82,6 +82,7 @@ function makeHands(surface, bp, material) {
     geo.setAttribute('skinWeight', new THREE.BufferAttribute(SW, 4));
     geo.setIndex(H.tris);
     geo.computeVertexNormals();
+    geo.setAttribute('color', new THREE.BufferAttribute(handShading(geo, side, bp), 3));
     const m = new THREE.SkinnedMesh(geo, material);
     m.name = `${side}HandSkin`;
     m.position.copy(surface.position);
@@ -95,6 +96,85 @@ function makeHands(surface, bp, material) {
     out.push(m);
   }
   return out;
+}
+
+/**
+ * Per-vertex tint for a hand, baked once in the rest pose:
+ * - creases (between the fingers, across the palm, at the knuckles) go darker, the way little
+ *   light reaches into them, from how far each vertex sits below its neighbours;
+ * - fingertips get nails: the back of each end joint, paler and pinker than the skin.
+ * At rest the palms face down, so the backs of the fingers face up (+y).
+ */
+function handShading(geo, side, bp) {
+  const P = geo.attributes.position;
+  const N = geo.attributes.normal;
+  const n = P.count;
+  const sum = new Float32Array(n * 3);
+  const cnt = new Uint16Array(n);
+  const edge = new Float32Array(n);
+  const idx = geo.index.array;
+  for (let t = 0; t < idx.length; t += 3) {
+    for (let e = 0; e < 3; e++) {
+      const a = idx[t + e];
+      const b = idx[t + ((e + 1) % 3)];
+      for (const [u, v] of [[a, b], [b, a]]) {
+        sum[u * 3] += P.getX(v);
+        sum[u * 3 + 1] += P.getY(v);
+        sum[u * 3 + 2] += P.getZ(v);
+        cnt[u]++;
+        edge[u] += Math.hypot(P.getX(v) - P.getX(u), P.getY(v) - P.getY(u), P.getZ(v) - P.getZ(u));
+      }
+    }
+  }
+  const at = (name) => {
+    try {
+      return bp(name);
+    } catch {
+      return null;
+    }
+  };
+  const tips = [];
+  for (const f of ['Index', 'Middle', 'Ring', 'Pinky']) {
+    const a = at(`${side}Hand${f}3`);
+    const a2 = at(`${side}Hand${f}2`);
+    if (!a || !a2) continue;
+    const b = at(`${side}Hand${f}4`) || a.clone().add(a.clone().sub(a2).multiplyScalar(0.8));
+    tips.push({ a, d: b.clone().sub(a), L: a.distanceTo(b) });
+  }
+  const C = new Float32Array(n * 3);
+  const v = new THREE.Vector3();
+  for (let i = 0; i < n; i++) {
+    let r = 1;
+    let g = 1;
+    let b = 1;
+    if (cnt[i]) {
+      const k = 1 / cnt[i];
+      const dx = sum[i * 3] * k - P.getX(i);
+      const dy = sum[i * 3 + 1] * k - P.getY(i);
+      const dz = sum[i * 3 + 2] * k - P.getZ(i);
+      const depth = (dx * N.getX(i) + dy * N.getY(i) + dz * N.getZ(i)) / (edge[i] * k || 1);
+      // Above zero the neighbours stand out past the vertex: it sits in a crease.
+      const ao = THREE.MathUtils.clamp(1 - Math.max(0, depth) * 2.2, 0.6, 1);
+      r = ao;
+      g = ao * ao * 0.97 + 0.03 * ao; // creases go a little redder as well as darker
+      b = ao * ao;
+    }
+    v.fromBufferAttribute(P, i);
+    for (const tip of tips) {
+      const along = v.clone().sub(tip.a).dot(tip.d) / (tip.L * tip.L);
+      if (along < 0.35 || along > 1.15) continue;
+      const off = v.clone().sub(tip.a).addScaledVector(tip.d, -along).length();
+      if (off > tip.L * 0.9 || N.getY(i) < 0.45) continue;
+      const w = THREE.MathUtils.smoothstep(N.getY(i), 0.45, 0.75) * THREE.MathUtils.smoothstep(along, 0.35, 0.55);
+      r = THREE.MathUtils.lerp(r, 1.12, w);
+      g = THREE.MathUtils.lerp(g, 1.08, w);
+      b = THREE.MathUtils.lerp(b, 1.12, w);
+    }
+    C[i * 3] = r;
+    C[i * 3 + 1] = g;
+    C[i * 3 + 2] = b;
+  }
+  return C;
 }
 
 /** Drop the X Bot's own mitten hands from a body surface (its geometry is shared by every clone). */
@@ -513,7 +593,7 @@ export function dress(character, { only } = {}) {
     gloves: new THREE.MeshStandardMaterial({ color: O.gloves, roughness: 0.5 }),
     // Bare hands: skin with a soft, warm sheen at grazing angles (a cheap stand-in for light
     // scattering under the skin), a little rougher than the face.
-    hands: new THREE.MeshPhysicalMaterial({ color: O.skin, roughness: 0.6, sheen: 0.2, sheenColor: new THREE.Color(0xd9785a), sheenRoughness: 0.5 }),
+    hands: new THREE.MeshPhysicalMaterial({ color: O.skin, vertexColors: true, roughness: 0.58, sheen: 0.25, sheenColor: new THREE.Color(0xd9785a), sheenRoughness: 0.45 }),
     scarf: cloth(O.scarf, { normal: 1.2, sheen: 1 }),
     hair: new THREE.MeshStandardMaterial({ color: O.hair, roughness: 0.6 }),
     hat: O.hat ? cloth(O.hat, { normal: 1.4, sheen: 1 }) : null,
@@ -542,7 +622,8 @@ export function dress(character, { only } = {}) {
   };
   const glove = (v) => HAND.test(v.bone);
   if (only === 'arms') {
-    parts.sleeves = [sleeve('Left', 0.014, 0.1, 0.055), sleeve('Right', 0.014, 0.1, 0.055)];
+    // Sleeves come down to the wrist and open into a cuff the hand turns inside.
+    parts.sleeves = [sleeve('Left', 0.016, 0.16, 0.012), sleeve('Right', 0.016, 0.16, 0.012)];
     parts.gloves = handData ? makeHands(surface, bp, M.hands) : cut(srcs, any3(glove), () => 0.005, M.gloves, 'gloves');
     surface.visible = false;
     joints.visible = false;

@@ -185,10 +185,41 @@ export class Player {
     this.camera.rotation.set(this.pitch, this.yaw, Math.sin(this.bob * Math.PI * 0.5) * 0.004 * this.bobAmt, 'YXZ');
 
     this.torchLevel += ((this.torchOn ? 1 : 0) - this.torchLevel) * Math.min(1, dt * 20);
-    this.torch.intensity = 15 * this.torchLevel * (0.97 + Math.random() * 0.03);
+    // Close to a wall or a panel the beam would burn the hotspot to white; ease it down with distance.
+    if ((this.torchFrame = (this.torchFrame || 0) + 1) % 3 === 0 && this.torchLevel > 0.01) this.torchNear = this.lookDistance(4);
+    const near = this.torchNear ?? 4;
+    const nearK = Math.min(1, Math.max(0.3, (near - 0.4) / 2.6));
+    this.torchDim = (this.torchDim ?? 1) + (nearK - (this.torchDim ?? 1)) * Math.min(1, dt * 8);
+    this.torch.intensity = 15 * this.torchLevel * this.torchDim * (0.97 + Math.random() * 0.03);
     // A dark torch casts nothing: skip its shadow pass (a few hundred draws) until it is lit again.
     this.torch.shadow.autoUpdate = this.torchLevel > 0.01;
     this.view.update(dt, this.bob, this.bobAmt, this.torchLevel);
+  }
+
+  /** Distance along the view to the nearest solid box (walls, furniture), up to max. */
+  lookDistance(max) {
+    const o = this.camera.position;
+    const cp = Math.cos(this.pitch);
+    const dx = -Math.sin(this.yaw) * cp;
+    const dy = Math.sin(this.pitch);
+    const dz = -Math.cos(this.yaw) * cp;
+    let best = max;
+    for (const c of this.world.colliders) {
+      if (!c.enabled) continue;
+      let t0 = 0;
+      let t1 = best;
+      const slab = (o0, d, lo, hi) => {
+        if (Math.abs(d) < 1e-6) return o0 >= lo && o0 <= hi;
+        let a = (lo - o0) / d;
+        let b = (hi - o0) / d;
+        if (a > b) [a, b] = [b, a];
+        if (a > t0) t0 = a;
+        if (b < t1) t1 = b;
+        return t0 <= t1;
+      };
+      if (slab(o.x, dx, c.minX, c.maxX) && slab(o.y, dy, c.minY, c.maxY) && slab(o.z, dz, c.minZ, c.maxZ) && t0 > 0) best = t0;
+    }
+    return best;
   }
 
   onRug() {

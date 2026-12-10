@@ -501,20 +501,104 @@ export function workbench(M) {
   return g;
 }
 
-export function sheetCovered(M, w = 1.2, h = 1, d = 0.8) {
-  // Furniture under a dust sheet: a lumpy draped shape.
-  const geo = new THREE.SphereGeometry(1, 32, 20, 0, Math.PI * 2, 0, Math.PI / 2);
-  const p = geo.attributes.position;
-  for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i);
-    const y = p.getY(i);
-    const z = p.getZ(i);
-    const sq = Math.pow(Math.max(Math.abs(x), Math.abs(z)), 3);
-    const fold = Math.sin(Math.atan2(z, x) * 9) * 0.03 * (1 - y);
-    p.setXYZ(i, x * (1 + sq * 0.25) + fold, y * (0.85 + sq * 0.1), z * (1 + sq * 0.25) + fold);
+/** Old linen: a fine weave with faint stains and creases. */
+function linenTexture() {
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 256;
+  const c = cv.getContext('2d');
+  c.fillStyle = '#d9d3c6';
+  c.fillRect(0, 0, 256, 256);
+  for (let y = 0; y < 256; y += 2) {
+    c.fillStyle = `rgba(90,80,60,${0.04 + Math.random() * 0.05})`;
+    c.fillRect(0, y, 256, 1);
   }
-  geo.computeVertexNormals();
+  for (let x = 0; x < 256; x += 2) {
+    c.fillStyle = `rgba(90,80,60,${0.03 + Math.random() * 0.04})`;
+    c.fillRect(x, 0, 1, 256);
+  }
+  for (let k = 0; k < 14; k++) {
+    const x = Math.random() * 256;
+    const y = Math.random() * 256;
+    const r = 10 + Math.random() * 40;
+    const g = c.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, `rgba(120,100,60,${0.06 + Math.random() * 0.08})`);
+    g.addColorStop(1, 'rgba(120,100,60,0)');
+    c.fillStyle = g;
+    c.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+  c.strokeStyle = 'rgba(70,60,45,0.12)';
+  for (let k = 0; k < 18; k++) {
+    c.lineWidth = 1 + Math.random() * 2;
+    c.beginPath();
+    const x = Math.random() * 256;
+    c.moveTo(x, 0);
+    c.bezierCurveTo(x + Math.random() * 30 - 15, 80, x + Math.random() * 30 - 15, 170, x + Math.random() * 20 - 10, 256);
+    c.stroke();
+  }
+  const t = new THREE.CanvasTexture(cv);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+
+export function sheetCovered(M, w = 1.2, h = 1, d = 0.8) {
+  // Furniture under a dust sheet: a flat top over a boxy shape, a rolled edge, and a skirt that
+  // hangs to the floor in folds that deepen and flare towards the hem.
+  const RINGS = 28;
+  const SEG = 72;
+  const pos = [];
+  const uv = [];
+  const idx = [];
+  const corner = (a) => {
+    // Superellipse radius: square-ish with softened corners.
+    const c = Math.abs(Math.cos(a));
+    const s = Math.abs(Math.sin(a));
+    return 1 / Math.pow(Math.pow(c, 5) + Math.pow(s, 5), 1 / 5);
+  };
+  for (let i = 0; i <= RINGS; i++) {
+    const t = i / RINGS;
+    let r;
+    let y;
+    if (t < 0.35) {
+      // Top: nearly flat, sagging a touch between the corners.
+      r = (t / 0.35) * 0.9;
+      y = 1 - 0.015 * Math.sin((t / 0.35) * Math.PI);
+    } else {
+      const u = (t - 0.35) / 0.65;
+      r = 0.9 + 0.1 * Math.sin(Math.min(1, u * 3) * Math.PI / 2) + 0.06 * u * u;
+      y = u < 0.2 ? 1 - 0.06 * Math.sin((u / 0.2) * Math.PI / 2) : 0.94 * (1 - (u - 0.2) / 0.8);
+    }
+    for (let j = 0; j <= SEG; j++) {
+      const a = (j / SEG) * Math.PI * 2;
+      const k = corner(a);
+      const u = Math.max(0, (t - 0.45) / 0.55);
+      const fold = (Math.sin(a * 11 + Math.sin(a * 3) * 2.2) * 0.5 + Math.sin(a * 23 + 1.3) * 0.2) * 0.05 * u * u;
+      const rr = r * k + fold;
+      // Something under the sheet: soft lumps on the top, a hem that lifts here and there.
+      const lump = t < 0.5 ? (Math.sin(a * 2 + 0.7) * Math.cos(t * 9) * 0.035 + Math.sin(a * 5 + t * 6) * 0.012) * (1 - t) : 0;
+      const hem = i === RINGS ? 0.012 + 0.02 * Math.max(0, Math.sin(a * 3 + 1.1)) : 0;
+      pos.push(Math.cos(a) * rr, Math.max(0, y + lump) + hem, Math.sin(a) * rr);
+      uv.push((j / SEG) * 6, t * 3);
+    }
+  }
+  for (let i = 0; i < RINGS; i++) {
+    for (let j = 0; j < SEG; j++) {
+      const a = i * (SEG + 1) + j;
+      const b = a + SEG + 1;
+      idx.push(a, a + 1, b, a + 1, b + 1, b);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.setIndex(idx);
   geo.scale(w / 2, h, d / 2);
+  geo.computeVertexNormals();
+  if (!M.sheet.map) {
+    M.sheet.map = linenTexture();
+    M.sheet.needsUpdate = true;
+  }
   const m = mesh(geo, M.sheet);
   const g = new THREE.Group();
   g.add(m);

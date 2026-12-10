@@ -12,6 +12,65 @@ import { gaugeValues } from '../shared/logic.js';
 const VALVE_COLORS = ['#a8322a', '#2f5fa8', '#2f8a45'];
 const VALVE_NAMES = ['red', 'blue', 'green'];
 
+// Fuse switches: x of each slot, height of the pin, and handle angles (tipped slightly out of the panel).
+const FUSE_SLOT_X = [-0.44, -0.22, 0, 0.22, 0.44];
+const FUSE_PIN_Y = -0.03;
+const FUSE_UP = 0.3;
+const FUSE_DOWN = Math.PI - 0.3;
+const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+
+function fusePanelCanvas() {
+  // 1000 px per metre over the 1.2 x 0.92 face; y grows downwards.
+  const cv = document.createElement('canvas');
+  cv.width = 1200;
+  cv.height = 920;
+  const c = cv.getContext('2d');
+  const bg = c.createLinearGradient(0, 0, 0, 920);
+  bg.addColorStop(0, '#22201d');
+  bg.addColorStop(1, '#141210');
+  c.fillStyle = bg;
+  c.fillRect(0, 0, 1200, 920);
+  const py = (y) => 460 - y * 1000;
+  c.textAlign = 'center';
+  c.textBaseline = 'middle';
+  for (const x of FUSE_SLOT_X) {
+    const px = 600 + x * 1000;
+    // Slot
+    c.fillStyle = '#050505';
+    c.beginPath();
+    c.roundRect(px - 16, py(0.2), 32, py(-0.26) - py(0.2), 16);
+    c.fill();
+    c.strokeStyle = '#4a443c';
+    c.lineWidth = 3;
+    c.stroke();
+    // UP: cream arrow and word above
+    c.fillStyle = '#efe4c4';
+    c.beginPath();
+    c.moveTo(px, py(0.255));
+    c.lineTo(px - 26, py(0.215));
+    c.lineTo(px + 26, py(0.215));
+    c.closePath();
+    c.fill();
+    c.font = '700 40px Georgia, serif';
+    c.fillText('UP', px, py(0.278));
+    // DOWN: rust arrow and word below
+    c.fillStyle = '#d26a4a';
+    c.beginPath();
+    c.moveTo(px, py(-0.315));
+    c.lineTo(px - 26, py(-0.275));
+    c.lineTo(px + 26, py(-0.275));
+    c.closePath();
+    c.fill();
+    c.font = '700 38px Georgia, serif';
+    c.fillText('DOWN', px, py(-0.36));
+  }
+  c.fillStyle = '#8a8070';
+  c.font = 'italic 30px Georgia, serif';
+  c.textAlign = 'left';
+  c.fillText('Mains', 34, 40);
+  return cv;
+}
+
 function canvasTex(cv) {
   const t = new THREE.CanvasTexture(cv);
   t.colorSpace = THREE.SRGBColorSpace;
@@ -248,46 +307,60 @@ export class Puzzles {
     const M = this.M;
     const a = this.w.anchors.fuseBox;
     const g = new THREE.Group();
-    P.box(g, 1.25, 0.9, 0.18, M.boilerIron, 0, 0, -0.06, 0.02);
-    P.box(g, 1.15, 0.8, 0.02, M.black, 0, 0, 0.035, 0.005);
+    // A row of five knife switches. Each handle swings on a pin in the middle of its slot and
+    // points plainly at a painted "UP" or "DOWN", the same words as Grandpa's sketch.
+    P.box(g, 1.3, 1.02, 0.18, M.boilerIron, 0, 0, -0.06, 0.02);
+    P.box(g, 1.2, 0.92, 0.02, M.black, 0, 0, 0.035, 0.005);
+    // The markings are luminous paint, so they can be read in the dark before the power is back.
+    const faceTex = canvasTex(fusePanelCanvas());
+    const face = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.92), new THREE.MeshStandardMaterial({ map: faceTex, emissiveMap: faceTex, emissive: 0x6a6a50, roughness: 0.7, metalness: 0.15 }));
+    face.position.set(0, 0, 0.047);
+    face.receiveShadow = true;
+    g.add(face);
     // Open cabinet door
     const door = new THREE.Group();
-    door.position.set(-0.62, 0, 0.04);
-    P.box(door, 0.04, 0.88, 1.2, M.boilerIron, 0, 0, 0.6, 0.01);
-    door.rotation.y = Math.PI * 0.62;
+    door.position.set(-0.65, 0, 0.04);
+    P.box(door, 0.04, 1.0, 1.25, M.boilerIron, 0, 0, 0.62, 0.01);
+    door.rotation.y = -0.42; // swung open towards the room, about 115 degrees
     g.add(door);
-    const warn = new THREE.Mesh(new THREE.PlaneGeometry(0.3, 0.12), new THREE.MeshStandardMaterial({ color: 0xd8b030, roughness: 0.6 }));
-    warn.position.set(0, 0.34, 0.05);
-    g.add(warn);
     this.fuseLevers = [];
     this.fuseLabels = [];
+    this.fuseGripMat = new THREE.MeshStandardMaterial({ color: 0xb8231a, emissive: 0x3a0804, roughness: 0.35, metalness: 0.05 });
     for (let i = 0; i < 5; i++) {
-      const x = -0.44 + i * 0.22;
+      const x = FUSE_SLOT_X[i];
       const label = new THREE.Mesh(new THREE.PlaneGeometry(0.13, 0.13), new THREE.MeshStandardMaterial({ roughness: 0.8 }));
-      label.position.set(x, 0.18, 0.05);
+      label.position.set(x, 0.37, 0.05);
       g.add(label);
       this.fuseLabels.push(label);
-      P.box(g, 0.08, 0.26, 0.05, M.iron, x, -0.1, 0.06, 0.01);
+      // Pin bracket
+      P.box(g, 0.075, 0.075, 0.04, M.iron, x, FUSE_PIN_Y, 0.065, 0.012);
       const pivot = new THREE.Group();
-      pivot.position.set(x, -0.1, 0.09);
-      const arm = P.box(pivot, 0.025, 0.22, 0.025, M.brass, 0, 0.11, 0, 0.008);
-      const knob = P.box(pivot, 0.07, 0.05, 0.05, M.bakelite, 0, 0.22, 0, 0.015);
-      pivot.rotation.x = 0.75;
+      pivot.position.set(x, FUSE_PIN_Y, 0.09);
+      P.box(pivot, 0.03, 0.17, 0.022, M.brass, 0, 0.085, 0, 0.008);
+      const grip = P.cyl(pivot, 0.028, 0.028, 0.1, this.fuseGripMat, 0, 0.18, 0, 16);
+      grip.rotation.z = Math.PI / 2;
+      P.cyl(pivot, 0.022, 0.022, 0.03, M.brass, 0, 0, 0, 16).rotation.z = Math.PI / 2;
+      pivot.rotation.x = FUSE_DOWN;
       g.add(pivot);
       this.fuseLevers.push(pivot);
-      const hit = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.45, 0.15), new THREE.MeshBasicMaterial({ visible: false }));
-      hit.position.set(x, -0.05, 0.12);
+      const hit = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.62, 0.18), new THREE.MeshBasicMaterial({ visible: false }));
+      hit.position.set(x, FUSE_PIN_Y, 0.12);
       g.add(hit);
+      const name = () => FUSE_SYMBOL_NAMES[this.solution?.fuseSymbols[i] ?? 0];
       this.interact(hit, {
         who: 'theo',
-        label: () => (this.state?.puzzles.solved.fuses ? null : `Flip the ${FUSE_SYMBOL_NAMES[this.solution?.fuseSymbols[i] ?? 0]} lever`),
+        label: () => {
+          if (!this.state || this.state.puzzles.solved.fuses) return null;
+          const up = !!this.state.puzzles.fuses[i];
+          return up ? `${cap(name())} lever is UP. Push it DOWN` : `${cap(name())} lever is DOWN. Lift it UP`;
+        },
         use: () => {
           audio.click(this.worldPos(pivot));
           this.ctx.send({ type: 'fuse', index: i });
         },
       });
     }
-    this.fuseLamp = P.sphere(g, 0.035, new THREE.MeshStandardMaterial({ color: 0x300808, emissive: 0xff2010, emissiveIntensity: 2 }), 0.48, 0.34, 0.06, 12);
+    this.fuseLamp = P.sphere(g, 0.032, new THREE.MeshStandardMaterial({ color: 0x300808, emissive: 0xff2010, emissiveIntensity: 2 }), 0.555, 0.415, 0.06, 12);
     g.position.copy(a.pos);
     g.rotation.y = -Math.PI / 2;
     this.w.zones.theo.add(g);
@@ -659,6 +732,32 @@ export class Puzzles {
       const plate = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.1), new THREE.MeshStandardMaterial({ map: canvasTex(plateCv), metalness: 0.6, roughness: 0.4 }));
       plate.position.set(0, 0.7, 0.255);
       lv.add(plate);
+      // A painted arrow on the top shows which way the handle travels.
+      const arrowCv = document.createElement('canvas');
+      arrowCv.width = 256;
+      arrowCv.height = 256;
+      const ac = arrowCv.getContext('2d');
+      ac.fillStyle = '#efe4c4';
+      ac.beginPath();
+      ac.moveTo(128, 250);
+      ac.lineTo(40, 150);
+      ac.lineTo(96, 150);
+      ac.lineTo(96, 70);
+      ac.lineTo(160, 70);
+      ac.lineTo(160, 150);
+      ac.lineTo(216, 150);
+      ac.closePath();
+      ac.fill();
+      ac.font = '700 58px Georgia, serif';
+      ac.textAlign = 'center';
+      ac.textBaseline = 'middle';
+      ac.fillText('PULL', 128, 34);
+      const arrowTex = canvasTex(arrowCv);
+      const arrow = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 0.16), new THREE.MeshStandardMaterial({ map: arrowTex, transparent: true, roughness: 0.6, emissive: 0x403a28, emissiveMap: arrowTex }));
+      arrow.rotation.x = -Math.PI / 2;
+      arrow.position.set(0.15, 0.952, 0.04);
+      arrow.renderOrder = 1;
+      lv.add(arrow);
       this.levers[who] = { g: lv, pivot: lv.userData.pivot, pulled: 0 };
       this.interact(lv, {
         who,
@@ -667,7 +766,11 @@ export class Puzzles {
           if (this.state.puzzles.solved.levers) return null;
           if (!this.state.puzzles.solved.valves) return 'The lever is locked.';
           if (!this.canUse(who)) return who === 'mira' ? 'Mira’s lever. Yours is across the room.' : 'Theo’s lever. Yours is across the room.';
-          return 'Pull the lever (together!)';
+          const other = who === 'mira' ? 'theo' : 'mira';
+          const name = other === 'mira' ? 'Mira' : 'Theo';
+          if (this.state.puzzles.levers[other]) return `${name}'s lever is pulled. Pull yours NOW`;
+          if (this.state.puzzles.levers[who]) return `Waiting for ${name} to pull...`;
+          return `Pull your lever at the same moment as ${name}. Count down on the radio: 3, 2, 1`;
         },
         use: () => {
           if (!this.state?.puzzles.solved.valves || !this.canUse(who)) return audio.clunk(lv.position);
@@ -880,8 +983,8 @@ export class Puzzles {
     const P = this.state.puzzles;
     // Fuse levers
     this.fuseLevers.forEach((lv, i) => {
-      const target = P.fuses[i] ? -0.75 : 0.75;
-      lv.rotation.x += (target - lv.rotation.x) * Math.min(1, dt * 14);
+      const target = P.fuses[i] ? FUSE_UP : FUSE_DOWN;
+      lv.rotation.x += (target - lv.rotation.x) * Math.min(1, dt * 12);
     });
     // Glyph dials (shortest way round)
     this.glyphDials.forEach((d, i) => {

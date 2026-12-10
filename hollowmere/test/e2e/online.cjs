@@ -106,9 +106,12 @@ const URL = process.env.BASE || 'http://localhost:3000/';
   check('valves solved', v || await PB.evaluate(() => window.hollowmere.game.view.puzzles.solved.valves));
 
   // Lever: a lone pull springs back.
+  // The server lets it go after the timing window; on a loaded machine the news can arrive a
+  // little late, so wait for the pull to register and then for the release.
   await send(PA, { type: 'lever', who: 'mira' });
-  await PA.waitForTimeout(1800);
-  check('a lone lever pull springs back', await PA.evaluate(() => !window.hollowmere.game.view.puzzles.levers.mira && !window.hollowmere.game.view.puzzles.solved.levers));
+  const pulled = await wait(PA, () => !!window.hollowmere.game.view.puzzles.levers.mira, null, 4000);
+  const released = await wait(PA, () => !window.hollowmere.game.view.puzzles.levers.mira, null, 6000);
+  check('a lone lever pull springs back', pulled && released && !(await PA.evaluate(() => window.hollowmere.game.view.puzzles.solved.levers)));
   await Promise.all([send(PA, { type: 'lever', who: 'mira' }), send(PB, { type: 'lever', who: 'theo' })]);
   check('pulling together opens the garden door (chapter six) on both', (await wait(PA, () => window.hollowmere.game.chapter === 6)) && (await wait(PB, () => window.hollowmere.game.chapter === 6)));
   // Getting out: one sibling outside is not enough; both outside ends the night.
