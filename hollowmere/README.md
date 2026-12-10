@@ -30,7 +30,23 @@ Then each of you clicks Mira or Theo by the library fire and presses Ready.
 
 ### Talking
 
-Hold **V** to talk to a friend by voice. Press **Enter** to bring up the radio. From there you can type, or use the reply buttons. They turn what you see into a clear sentence: you pick the fuse symbols, glyphs, pipes or valves and it sends something like "Sun up, moon down." Your partner's lines show as subtitles, and everything is kept in the radio log. The companion understands the same sentences, so you can also type plainly: "open red twice", "pipes 2, 5, 1, 3, 4", "eye, fish, key, waves".
+Hold **V** to talk to a friend by voice, or to the companion (see below). Press **Enter** to bring up the radio. From there you can type, or use the reply buttons. They turn what you see into a clear sentence: you pick the fuse symbols, glyphs, pipes or valves and it sends something like "Sun up, moon down." Your partner's lines show as subtitles, and everything is kept in the radio log. The companion understands the same sentences, so you can also type plainly: "open red twice", "pipes 2, 5, 1, 3, 4", "eye, fish, key, waves".
+
+### Talking with the companion out loud
+
+With the companion, hold **V** and speak, then let go. Your browser turns your words into text as you talk (you see them above the subtitles), and the companion answers in its own voice over the radio. Speech-to-text needs Chrome, Edge or Safari. The companion's voice uses the best voice your system has for each sibling: on Windows and in Edge, the "Natural" voices; in Chrome, Google's. Turn it off under Settings → *The companion speaks its lines out loud*.
+
+How well it understands you depends on whether Claude is available:
+
+- **With Claude**, you can say anything: "uh, the sun one goes up, and so does the star, everything else down", "are you scared?", "which pipe was it again?". Claude answers in character and turns what you meant into one of the commands the companion already knows. The game's own rules then carry it out, so Claude can neither solve your half for you nor break a puzzle. Claude only sees what your sibling can see on their side.
+- **Without Claude**, the companion understands set phrases, the same ones the reply buttons write.
+
+There are two ways to turn Claude on:
+
+1. **On the Node server**, give it a Claude credential: `ant auth login` (a Claude Console sign-in), or set `ANTHROPIC_API_KEY`. The server prints whether the companion understands free speech, and everyone who plays on it gets it, with nothing to set up in the browser. The model is `claude-opus-5-5` at low effort, for quick replies. Set `HOLLOWMERE_MODEL` to use another one, or `HOLLOWMERE_AI=off` to turn it off.
+2. **On a static host** such as GitHub Pages, paste your own Claude API key in Settings. It is kept only in that browser and sent only to Anthropic. Use a key from a workspace with a spending limit: anyone who uses that browser can use it.
+
+Only the words you say and what your sibling knows in that moment go to Claude, never audio. Speech-to-text itself is done by your browser; Chrome and Edge send audio to their own speech service to do it.
 
 ### Putting it online
 
@@ -112,6 +128,8 @@ Puzzle solutions are generated from a seed, so each game is different. Six casse
 - [three.js](https://threejs.org), MIT licence.
 - [PeerJS](https://peerjs.com), MIT licence.
 - *X Bot* character and animations by [Mixamo](https://www.mixamo.com), as shipped with the three.js examples.
+- Hands built from [MakeHuman](http://www.makehumancommunity.org)'s base mesh and skin weights, CC0 (`tools/build-hands.mjs` makes `public/assets/models/hands.json` from a MakeHuman checkout).
+- [Anthropic TypeScript SDK](https://github.com/anthropics/anthropic-sdk-typescript), Apache 2.0 licence, bundled for the browser in `public/vendor/anthropic/`.
 - Fonts under the SIL Open Font License, via [Fontsource](https://fontsource.org): IM Fell English (Igino Marini), Courier Prime (Alan Dague-Greene), and Source Sans 3 (Adobe).
 
 ## Tests
@@ -120,7 +138,7 @@ Puzzle solutions are generated from a seed, so each game is different. Six casse
 npm test
 ```
 
-This runs the unit tests for the game logic and the radio-sentence parser.
+This runs the unit tests for the game logic, the radio-sentence parser, and the companion's requests to Claude (against a stand-in client, so no key is needed).
 
 Two browser playthroughs drive the real game in headless Chromium:
 

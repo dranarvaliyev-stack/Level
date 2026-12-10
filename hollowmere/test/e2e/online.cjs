@@ -18,6 +18,8 @@ const URL = process.env.BASE || 'http://localhost:3000/';
     await page.addInitScript((n) => localStorage.setItem('hollowmere.settings', JSON.stringify({ quality: 'low', name: n })), name);
     await page.goto(url);
     await page.waitForFunction(() => document.getElementById('menu').classList.contains('show'), null, { timeout: 120000 });
+    // Software rendering draws a frame a second or so: let the menu finish fading in first.
+    await page.waitForFunction(() => getComputedStyle(document.querySelector('.menu-col')).opacity === '1', null, { timeout: 120000 });
     return page;
   };
   let failures = 0;

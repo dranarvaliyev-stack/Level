@@ -134,6 +134,13 @@ input:focus, select:focus { outline: none; border-color: var(--dim); }
 .panel .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem 1.4rem; }
 .panel .grid label { display: flex; flex-direction: column; gap: 0.4rem; font-size: 0.92rem; color: var(--dim); }
 .panel .grid label.check { flex-direction: row; align-items: center; gap: 0.6rem; grid-column: span 2; }
+.panel .grid label.wide { grid-column: span 2; }
+.panel .grid .hint { color: var(--faint); font-size: 0.82rem; line-height: 1.4; }
+.mic-line { position: absolute; left: 50%; bottom: calc(8.5vh + 4.2rem); transform: translateX(-50%); max-width: min(720px, 80vw); display: flex; align-items: center; gap: 0.6rem; padding: 0.4rem 0.9rem; background: rgba(0, 0, 0, 0.55); font: 400 calc(1rem * var(--subsize)) / 1.4 var(--sans); color: var(--ink); opacity: 0; transition: opacity 0.2s; pointer-events: none; }
+.mic-line.show { opacity: 1; }
+.mic-line .dot { flex: none; width: 0.55rem; height: 0.55rem; border-radius: 50%; background: #d4473a; animation: mic 1s ease-in-out infinite; }
+.mic-line.wait .dot { background: var(--dim); animation: none; }
+@keyframes mic { 50% { opacity: 0.35; } }
 .panel input[type='range'] { accent-color: var(--paper); padding: 0; }
 .panel .note { font-size: 0.84rem; color: var(--faint); }
 .panel-actions { display: flex; justify-content: flex-end; gap: 0.6rem; margin-top: 1.4rem; }
@@ -264,7 +271,7 @@ input:focus, select:focus { outline: none; border-color: var(--dim); }
   .code-tag { text-align: left; }
   .pick { width: 44vw; }
   .how-grid, .panel .grid { grid-template-columns: 1fr; }
-  .panel .grid label.check { grid-column: auto; }
+  .panel .grid label.check, .panel .grid label.wide { grid-column: auto; }
   .radio { width: calc(100vw - 3.2rem); }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

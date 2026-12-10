@@ -200,6 +200,18 @@ export class Renderer {
     }
   }
 
+  /** Build one object's shaders now, for the composer's buffer, with `scene`'s lights. */
+  compileObject(object, camera, scene) {
+    const r = this.renderer;
+    const prev = r.getRenderTarget();
+    r.setRenderTarget(this.composer ? this.composer.readBuffer : null);
+    try {
+      r.compile(object, camera, scene);
+    } finally {
+      r.setRenderTarget(prev);
+    }
+  }
+
   render(t, { fade = 0, flash = 0 } = {}) {
     const g = this.grade.uniforms;
     g.uTime.value = t;

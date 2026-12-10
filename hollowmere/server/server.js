@@ -9,6 +9,7 @@ import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { Room } from '../public/shared/room.js';
+import { askCompanion, cleanContext, COMPANION_MODEL } from '../public/shared/companion.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..');
@@ -40,7 +41,58 @@ function resolveFile(urlPath) {
   return full;
 }
 
+// ---------- the companion's ears (optional) ----------
+// With a Claude credential on this machine (ANTHROPIC_API_KEY, or `ant auth login`), the bot
+// companion understands free speech. Without one, it falls back to its own phrase parser.
+
+const AI_MODEL = process.env.HOLLOWMERE_MODEL || COMPANION_MODEL;
+let ai = null;
+if (process.env.HOLLOWMERE_AI !== 'off' && (process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN || fs.existsSync(path.join(os.homedir(), '.config', 'anthropic')))) {
+  try {
+    const { default: Anthropic } = await import('@anthropic-ai/sdk');
+    ai = new Anthropic();
+  } catch (e) {
+    console.warn(`Companion AI off: ${e.message}`);
+  }
+}
+const asks = new Map(); // ip -> recent request times
+
+function companion(req, res) {
+  const json = (code, body) => res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(body));
+  if (req.method === 'GET') return json(200, { ai: !!ai });
+  if (req.method !== 'POST') return json(405, { error: 'method' });
+  if (!ai) return json(503, { error: 'off' });
+  // A light limit, so a public server cannot be used as a free model endpoint.
+  const ip = req.socket.remoteAddress || '?';
+  const now = Date.now();
+  const recent = (asks.get(ip) || []).filter((t) => now - t < 60000);
+  if (recent.length >= 30) return json(429, { error: 'slow down' });
+  recent.push(now);
+  asks.set(ip, recent);
+  let body = '';
+  req.on('data', (c) => {
+    body += c;
+    if (body.length > 20000) req.destroy();
+  });
+  req.on('end', async () => {
+    let ctx = null;
+    try {
+      ctx = cleanContext(JSON.parse(body));
+    } catch {}
+    if (!ctx) return json(400, { error: 'context' });
+    try {
+      const reply = await askCompanion(ai, ctx, { model: AI_MODEL });
+      json(200, { reply });
+    } catch (e) {
+      if (e?.status === 401 || e?.status === 403) ai = null; // a bad credential: stop trying
+      console.warn(`Companion AI: ${e?.status || ''} ${e?.message || e}`);
+      json(502, { error: 'model' });
+    }
+  });
+}
+
 const server = http.createServer((req, res) => {
+  if (req.url === '/api/companion') return companion(req, res);
   if (req.url === '/health') {
     res.writeHead(200, { 'content-type': 'application/json' });
     res.end(JSON.stringify({ ok: true, hollowmere: true, rooms: rooms.size }));
@@ -169,5 +221,6 @@ server.listen(PORT, () => {
     .map((i) => `http://${i.address}:${PORT}`);
   console.log(`\n  Hollowmere is open.\n\n  On this computer:  http://localhost:${PORT}`);
   for (const u of lan) console.log(`  On your network:   ${u}`);
+  console.log(ai ? `\n  The companion understands free speech (${AI_MODEL}).` : '\n  Companion AI off: set ANTHROPIC_API_KEY (or run `ant auth login`) for free speech.');
   console.log('');
 });

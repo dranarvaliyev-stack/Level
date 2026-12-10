@@ -4,8 +4,11 @@
 // clues out over the radio, and only does what you ask it to on the machines it controls.
 // It never solves your half for you. If you are stuck for a while it gives you a nudge.
 //
-// You talk to it by typing on the radio (Enter) or with the radio pad's reply buttons, which
-// write the same kind of sentence ("sun up, moon down…"), understood by parse.js.
+// You talk to it out loud (hold V), by typing on the radio (Enter), or with the radio pad's
+// reply buttons. With Claude available (ai.js), free speech is understood: Claude answers in
+// character and turns what you meant into one of the radio commands below, which the same
+// rules then carry out. Without it, parse.js understands sentences like "sun up, moon down…".
+
 
 import * as THREE from 'three';
 import { SPAWNS } from './world.js';
@@ -47,8 +50,11 @@ const yawToward = (dx, dz) => Math.atan2(-dx, -dz);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export class BotBrain {
-  constructor({ world }) {
+  constructor({ world, ai = null, voiceBusy = null }) {
     this.world = world;
+    this.ai = ai; // CompanionAI, or null
+    this.voiceBusy = voiceBusy; // () => true while the line is still being spoken aloud
+    this.history = [];
     this.send = () => {};
     this.local = () => {};
     this.id = null;
@@ -64,6 +70,7 @@ export class BotBrain {
     this.speed = 2.2;
     this.poseTimer = 0;
     this.epoch = 0;
+    this.asked = 0;
     this.lines = [];
     this.talking = 0;
     this.lastInfo = '';
@@ -88,6 +95,10 @@ export class BotBrain {
     return this.character === 'mira' ? 'Theo' : 'Mira';
   }
 
+  name() {
+    return this.character === 'mira' ? 'Mira' : 'Theo';
+  }
+
   // ---------- messages from the Room ----------
 
   receive(m) {
@@ -109,6 +120,8 @@ export class BotBrain {
         this.onEvent(m.e, m.by === this.id);
         break;
       case 'chat':
+        this.history.push({ who: m.id === this.id ? this.name() : this.otherName, text: m.text });
+        if (this.history.length > 12) this.history.shift();
         if (m.id !== this.id) this.hear(m.text);
         break;
       case 'pose':
@@ -231,13 +244,90 @@ export class BotBrain {
   hear(text) {
     if (!this.view || this.view.phase === 'lobby') return;
     this.lastHeard = performance.now();
+    if (this.ai?.mode) return this.hearAI(text);
+    return this.hearRules(text);
+  }
+
+  /** Free speech: Claude answers in character and picks the command; the rules carry it out. */
+  async hearAI(text) {
+    const epoch = this.epoch;
+    const asked = ++this.asked;
+    this.local({ t: 'botThinking', on: true });
+    let reply = null;
+    try {
+      reply = await this.ai.ask(this.aiContext(text));
+    } catch {
+      reply = null;
+    }
+    if (asked === this.asked) this.local({ t: 'botThinking', on: false });
+    if (this.stopped || epoch !== this.epoch || !this.view) return;
+    if (!reply) return this.hearRules(text);
+    if (reply.say) this.say(reply.say);
+    if (reply.command) this.hearRules(reply.command, true);
+  }
+
+  aiContext(heard) {
+    const P = this.view.puzzles;
+    const C = this.character;
+    const k = Math.max(0, Math.min(3, (this.chapter || 1) - 1));
+    let task;
+    if (P.solved.levers) task = 'You both pulled the levers. Now you are getting out into the garden together.';
+    else if (P.solved.valves) task = 'At your lever in the conservatory by the Resonator. You must both pull within one second of each other.';
+    else if (C === 'theo') task = ['At the fuse box. Your sibling has Grandpa’s sketch of which levers go up.', 'Reading the chalkboard so your sibling can open the glyph lock on the study door.', 'At the pipe organ. Your sibling has the music box card with the notes.', 'At the boiler valves. Your sibling reads the gauges and tells you which way to turn.'][k];
+    else task = ['Reading Grandpa’s fuse sketch to your sibling, who is at the fuse box.', 'At the glyph lock on the study door. Your sibling reads the chalkboard symbols.', 'Holding the music box card. Your sibling is at the organ.', 'Reading the gauges while your sibling turns the boiler valves.'][k];
+    const facts = [];
+    if (!P.solved.valves) {
+      if (C === 'theo' && !P.solved.fuses) facts.push(`Your fuse box symbols, left to right: ${this.boxOrderLine()}.`);
+      if (C === 'theo' && P.solved.fuses && !P.solved.glyphs) facts.push(`The chalkboard, left to right: ${this.glyphLine()}`);
+      if (C === 'theo' && P.solved.glyphs && !P.solved.melody) facts.push('The organ has six pipes; pipe 1 is the longest, on the left.');
+      if (C === 'mira' && !P.solved.fuses) facts.push(`Grandpa’s sketch: ${this.fuseLine()}.`);
+      if (C === 'mira' && P.solved.fuses && !P.solved.glyphs) facts.push(`The lock takes four symbols; their names are ${GLYPH_NAMES.join(', ')}.`);
+      if (C === 'mira' && P.solved.glyphs && !P.solved.melody) facts.push(`The music box card, counting the longest pipe as one: ${this.noteLine()}.`);
+    }
+    if (this.lastInfo) facts.push(`The last thing you read out: ${this.lastInfo}`);
+    return { me: this.name(), you: this.otherName, where: this.whereLine(), task, facts, commands: this.aiCommands(), history: this.history.slice(0, -1), heard };
+  }
+
+  /** The radio commands hearRules() acts on right now, for Claude to choose from. */
+  aiCommands() {
+    const P = this.view.puzzles;
+    const C = this.character;
+    const c = [
+      { cmd: 'again', does: 'repeat the last thing you read out' },
+      { cmd: 'where', does: 'say where you are' },
+    ];
+    if (P.solved.levers) return c.concat({ cmd: 'come outside', does: 'follow your sibling out into the garden' });
+    if (P.solved.valves) return c.concat({ cmd: 'count us down', does: 'count three, two, one so you both pull together' }, { cmd: 'pull now', does: 'pull your lever right away' });
+    if (C === 'theo') {
+      if (!P.solved.fuses) return c.concat({ cmd: 'sketch', does: 'read the order of the symbols on your fuse box' }, { cmd: '<symbol> up, <symbol> down, …', does: `set your fuse levers to what your sibling read; symbols: ${FUSE_NAMES.join(', ')}` });
+      if (!P.solved.glyphs) return c.concat({ cmd: 'chalkboard', does: 'read the four chalkboard symbols again, left to right' });
+      if (!P.solved.melody) return c.concat({ cmd: 'notes <n>, <n>, <n>, <n>, <n>', does: 'play the organ pipes in that order, by number from 1 to 6' });
+      return c.concat({ cmd: '<open|close> <red|blue|green> <1-4> times', does: 'turn a boiler valve that many times; join several with "and"' });
+    }
+    if (!P.solved.fuses) return c.concat({ cmd: 'sketch', does: 'read Grandpa’s fuse sketch out' });
+    if (!P.solved.glyphs) return c.concat({ cmd: '<glyph>, <glyph>, <glyph>, <glyph>', does: `enter four symbols on the lock, left to right; names: ${GLYPH_NAMES.join(', ')}` });
+    if (!P.solved.melody) return c.concat({ cmd: 'notes', does: 'read the numbers on the music box card' });
+    return c.concat({ cmd: 'gauges', does: 'read the three gauges' });
+  }
+
+  /** The bot's own rules. `quiet`: Claude already answered, so no "Sorry, I didn't get that". */
+  hearRules(text, quiet = false) {
+    this.quiet = quiet;
+    try {
+      return this.understand(text);
+    } finally {
+      this.quiet = false;
+    }
+  }
+
+  understand(text) {
     const t = text.toLowerCase();
     const P = this.view.puzzles;
     const C = this.character;
 
     if (/\b(again|repeat|what did you say|say that|pardon|sorry\?)\b/.test(t)) return this.say(this.lastInfo || 'I haven’t found anything yet. Give me a second.', 500);
     if (/\bwhere\b/.test(t)) return this.say(this.whereLine(), 500);
-    if (/\b(hello|hi|hey)\b/.test(t) && t.length < 16) return this.say(`Hey. I'm here.`, 400);
+    if (/\b(hello|hi|hey)\b/.test(t) && t.length < 16) return this.quiet ? undefined : this.say(`Hey. I'm here.`, 400);
 
     if (P.solved.levers) {
       if (/\b(out|outside|garden|door|come|go|lets go)\b/.test(t)) return this.say('Right behind you.', 400);
@@ -285,6 +375,7 @@ export class BotBrain {
   }
 
   confused(help) {
+    if (this.quiet) return;
     const now = performance.now();
     if (now - (this.lastConfused || 0) < 4000) return;
     this.lastConfused = now;
@@ -522,6 +613,8 @@ export class BotBrain {
     // Radio lines: hold the key while the line is read, then let go.
     if (this.talking > 0) {
       this.talking -= dt;
+      // Spoken aloud, the line can run longer than the estimate: keep the key held until done.
+      if (this.talking <= 0 && this.voiceBusy?.()) this.talking = 0.1;
       if (this.talking <= 0) this.send({ t: 'ptt', on: false });
     } else if (this.lines.length && this.lines[0].at <= now) {
       const l = this.lines.shift();

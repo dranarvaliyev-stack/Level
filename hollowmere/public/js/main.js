@@ -11,6 +11,8 @@ import { audio } from './audio.js';
 import { OnlineNet, PeerNet, BotNet, hasServer } from './net.js';
 import { Voice } from './voice.js';
 import { BotBrain } from './bot.js';
+import { CompanionAI } from './ai.js';
+import { Listener, RadioVoice, SPEECH_ERRORS } from './speech.js';
 import { loadCharacterAsset, CharacterRig } from './characters.js';
 import { RadioPad } from './radiopad.js';
 import { makeSolution } from '../shared/logic.js';
@@ -21,7 +23,7 @@ const NAME = (c) => CHARACTERS_INFO[c]?.short || c;
 
 // ---------- settings ----------
 
-const DEFAULTS = { quality: guessQuality(), sens: 1, fov: 72, master: 0.9, music: 0.55, voice: 1, text: 1, fps: true, invert: false, name: '' };
+const DEFAULTS = { quality: guessQuality(), sens: 1, fov: 72, master: 0.9, music: 0.55, voice: 1, text: 1, fps: true, invert: false, name: '', speak: true };
 const settings = { ...DEFAULTS, ...JSON.parse(localStorage.getItem('hollowmere.settings') || '{}') };
 delete settings.tts;
 const params = new URLSearchParams(location.search);
@@ -33,6 +35,15 @@ function applyTextSize() {
   document.documentElement.style.setProperty('--subsize', String(settings.text || 1));
 }
 applyTextSize();
+
+// Talking with the companion: its understanding, your microphone, and its voice.
+const companionAI = new CompanionAI();
+const listener = new Listener();
+const radioVoice = new RadioVoice();
+function applyVoiceVolume() {
+  radioVoice.volume = settings.speak ? Math.min(1, settings.master * settings.voice) : 0;
+}
+applyVoiceVolume();
 
 // ---------- ui helpers ----------
 
@@ -242,25 +253,47 @@ async function boot() {
 
 /**
  * Every set of rooms you can see has its own light count, and three.js builds a shader per
- * light count. Build them all quietly on the title screen, one set at a time, so walking
- * into a new part of the house never stalls a frame.
+ * light count. Build them all quietly on the title screen and in the lobby, a few materials
+ * per frame (one long compile would freeze the menu), so walking into a new part of the house
+ * never stalls a frame.
  */
 async function prewarmZones() {
-  if (!R.renderer.compileAsync) return;
+  // A software renderer cannot build shaders in the background: there it would only slow
+  // the title screen, so leave the work for the first visit to each room.
+  const gl = R.renderer.getContext();
+  const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+  if (/SwiftShader|llvmpipe|Software|Basic Render/i.test(gl.getParameter(dbg ? dbg.UNMASKED_RENDERER_WEBGL : gl.RENDERER) || '')) return;
   const sets = [['mira'], ['mira', 'cons'], ['theo', 'cons'], ['theo'], ['cons']];
-  const shown = Object.fromEntries(Object.entries(world.zones).map(([k, g]) => [k, g.visible]));
-  for (const set of sets) {
-    if (game.mode !== 'menu' && game.mode !== 'lobby') return;
-    world.setVisibleZones(set);
-    const job = R.compile(scene, camera);
-    for (const [k, g] of Object.entries(world.zones)) g.visible = shown[k];
-    try {
-      await job;
-    } catch {
-      return;
+  const zoneOf = new Map(Object.entries(world.zones).map(([k, g]) => [g, k]));
+  // One object per distinct shader: material plus the mesh features that change the program.
+  const reps = new Map();
+  scene.traverse((o) => {
+    if (!(o.isMesh || o.isPoints || o.isLine || o.isSprite) || !o.material) return;
+    let z = null;
+    for (let p = o.parent; p && !z; p = p.parent) z = zoneOf.get(p) || null;
+    const g = o.geometry?.attributes || {};
+    for (const m of [].concat(o.material)) {
+      const key = [z, m.uuid, o.isSkinnedMesh, o.isInstancedMesh, !!o.instanceColor, !!g.color, !!g.tangent, o.isPoints, o.isLine, o.isSprite].join();
+      if (!reps.has(key)) reps.set(key, { o, z });
     }
-    await new Promise((r) => setTimeout(r, 120));
-    for (const [k, g] of Object.entries(world.zones)) shown[k] = g.visible;
+  });
+  const all = [...reps.values()];
+  const live = () => game.mode === 'menu' || game.mode === 'lobby';
+  for (const set of sets) {
+    const todo = all.filter((r) => !r.z || r.z === 'outside' || set.includes(r.z));
+    while (todo.length) {
+      if (!live()) return;
+      const shown = Object.entries(world.zones).map(([k, g]) => [g, g.visible]);
+      world.setVisibleZones(set);
+      const until = performance.now() + 6;
+      try {
+        while (todo.length && performance.now() < until) R.compileObject(todo.pop().o, camera, scene);
+      } catch {
+        todo.length = 0;
+      }
+      for (const [g, v] of shown) g.visible = v;
+      await new Promise((r) => requestAnimationFrame(r));
+    }
   }
 }
 
@@ -420,7 +453,18 @@ function openSettings() {
   $('set-voice').value = settings.voice;
   $('set-fps').checked = settings.fps;
   $('set-invert').checked = settings.invert;
+  $('set-speak').checked = settings.speak !== false;
+  $('set-aikey').value = companionAI.key;
+  aiStatus();
   show('settings');
+}
+
+async function aiStatus() {
+  const el = $('ai-status');
+  await companionAI.checking;
+  el.textContent = companionAI.server
+    ? 'Not needed here: this game server already lets the companion understand free speech.'
+    : 'Kept only in this browser and sent only to Anthropic. Without a key the companion understands set phrases, like “sun up, moon down”.';
 }
 
 function closeSettings() {
@@ -436,7 +480,11 @@ function closeSettings() {
     voice: +$('set-voice').value,
     fps: $('set-fps').checked,
     invert: $('set-invert').checked,
+    speak: $('set-speak').checked,
   });
+  const key = $('set-aikey').value.trim();
+  if (key !== companionAI.key) companionAI.key = key;
+  applyVoiceVolume();
   saveSettings();
   applyTextSize();
   player.sensitivity = settings.sens;
@@ -480,7 +528,7 @@ async function startOnline(kind, code) {
 function startBot() {
   $('menu-error').textContent = '';
   const net = new BotNet();
-  const brain = new BotBrain({ world });
+  const brain = new BotBrain({ world, ai: companionAI, voiceBusy: () => radioVoice.speaking });
   net.attach(brain);
   attachNet(net);
   game.bot = brain;
@@ -503,6 +551,10 @@ function leaveGame() {
   }
   game.voice?.setTalking(false);
   game.voice?.stop();
+  listener.cancel();
+  radioVoice.cancel();
+  micLine(null);
+  game.botThinking = false;
   game.net = null;
   game.voice = null;
   game.bot = null;
@@ -652,6 +704,10 @@ function onMessage(m) {
     case 'chat':
       onChat(m);
       break;
+    case 'botThinking':
+      game.botThinking = m.on;
+      updatePartnerLabel();
+      break;
     case 'ptt':
       game.partnerTalking = m.on;
       if (game.avatar) game.avatar.talking = m.on;
@@ -697,6 +753,7 @@ function onChat(m) {
   const who = mine ? 'You' : m.from === 'mira' || m.from === 'theo' ? NAME(m.from) : m.name;
   radioLog(who, m.text, m.from === 'mira' || m.from === 'theo' ? m.from : '');
   if (mine) return;
+  if (game.net?.kind === 'bot' && (m.from === 'mira' || m.from === 'theo')) radioVoice.speak(m.from, m.text);
   audio.squelch(true);
   setTimeout(() => audio.squelch(false), 220);
   radioLed('rx', 700);
@@ -725,7 +782,7 @@ function sendChat(text, close) {
 function updatePartnerLabel() {
   const other = NAME(OTHER[game.character]);
   let t;
-  if (game.net?.kind === 'bot') t = game.partnerTalking ? `${other} is talking` : `${other} · companion`;
+  if (game.net?.kind === 'bot') t = game.partnerTalking ? `${other} is talking` : game.botThinking ? `${other} is thinking…` : `${other} · companion`;
   else if (game.partnerTalking) t = `${other} is talking`;
   else if (game.voice?.status === 'connected') t = `${other} · voice on`;
   else t = `${other} · text until someone talks`;
@@ -768,7 +825,7 @@ function startGame(view) {
   $('hud').classList.remove('cinematic');
   $('objective').style.opacity = '';
   const bot = game.net?.kind === 'bot';
-  $('radio-help').innerHTML = bot ? '<kbd>Enter</kbd> radio: type, or use the reply buttons' : 'Hold <kbd>V</kbd> to talk · <kbd>Enter</kbd> radio';
+  $('radio-help').innerHTML = bot && !listener.supported ? '<kbd>Enter</kbd> radio: type, or use the reply buttons' : 'Hold <kbd>V</kbd> to talk · <kbd>Enter</kbd> radio';
   updatePartnerLabel();
   updateObjective(true);
   updateJournal();
@@ -797,7 +854,13 @@ function startGame(view) {
     if (!restart || game.chapter === 1) story.broadcast('intro');
   });
   const sib = game.character === 'mira' ? 'brother' : 'sister';
-  if (bot) radioLog(null, `You are ${NAME(game.character)}. Your ${sib} ${NAME(OTHER[game.character])} is on the radio. Press Enter to answer.`, 'sys');
+  if (bot) {
+    const how = listener.supported ? 'Hold V and talk to answer, or press Enter to type' : 'Press Enter to answer';
+    radioLog(null, `You are ${NAME(game.character)}. Your ${sib} ${NAME(OTHER[game.character])} is on the radio. ${how}.`, 'sys');
+    companionAI.checking.then(() => {
+      if (!companionAI.mode && listener.supported) radioLog(null, 'Tip: with a Claude API key in Settings, you can say anything and be understood. Without one, use short phrases like “sun up, moon down”.', 'sys');
+    });
+  }
   else radioLog(null, `You are ${NAME(game.character)}. Hold V to talk to your ${sib}, or press Enter to type.`, 'sys');
   askLock();
 }
@@ -1158,8 +1221,8 @@ function bindInput() {
 
 async function setPTT(on) {
   if (!game.net) return;
+  if (game.net.kind === 'bot') return companionPTT(on);
   if (!game.voice) {
-    // The companion reads the radio: bring the radio up instead.
     if (on) openChat();
     return;
   }
@@ -1170,6 +1233,58 @@ async function setPTT(on) {
   }
   player.view.talk = on ? 1 : 0;
   radioLed(on ? 'tx' : null);
+}
+
+/**
+ * Holding V with the companion: your words are turned into text as you speak (shown above the
+ * subtitles), and sent over the radio when you let go, as if you had typed them.
+ */
+let pttHeld = false;
+async function companionPTT(on) {
+  if (game.mode !== 'playing' || game.chatOpen) return;
+  if (on) {
+    if (pttHeld) return;
+    if (!listener.supported) {
+      if (!game.sttWarned) ui.toast('This browser cannot turn speech into words (Chrome, Edge and Safari can). Type instead.', 4200);
+      game.sttWarned = true;
+      openChat();
+      return;
+    }
+    pttHeld = true;
+    radioVoice.cancel(); // talking over the companion stops it, like on a real radio
+    const ok = listener.start((words) => micLine(words || '…'));
+    if (!ok) {
+      pttHeld = false;
+      openChat();
+      return;
+    }
+    micLine('…');
+    player.view.talk = 1;
+    radioLed('tx');
+    audio.squelch(true);
+    return;
+  }
+  if (!pttHeld) return;
+  pttHeld = false;
+  player.view.talk = 0;
+  radioLed(null);
+  audio.squelch(false);
+  micLine('…', true);
+  const text = await listener.stop();
+  micLine(null);
+  if (listener.error) {
+    ui.toast(SPEECH_ERRORS[listener.error] || 'The microphone did not work. Press Enter to type.', 4200);
+    return;
+  }
+  if (text) sendChat(text.charAt(0).toUpperCase() + text.slice(1));
+}
+
+function micLine(text, waiting = false) {
+  const el = $('mic-line');
+  if (!el) return;
+  el.classList.toggle('show', !!text);
+  el.classList.toggle('wait', waiting);
+  if (text) $('mic-text').textContent = text;
 }
 
 // ---------- interaction ----------
