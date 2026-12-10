@@ -13,16 +13,31 @@ import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 export const QUALITY = {
   low: { label: 'Low', pixelRatio: 0.75, textures: 512, moonShadow: 1024, torchShadow: 512, pointShadows: 0, pointShadowSize: 256, bloom: true, ao: false, aa: 'fxaa', rain: 2500, grass: 2.5 },
   medium: { label: 'Medium', pixelRatio: 1, textures: 1024, moonShadow: 2048, torchShadow: 1024, pointShadows: 1, pointShadowSize: 512, bloom: true, ao: false, aa: 'fxaa', rain: 5000, grass: 5 },
-  high: { label: 'High', pixelRatio: 1.25, textures: 1024, moonShadow: 2048, torchShadow: 1024, pointShadows: 2, pointShadowSize: 512, bloom: true, ao: true, aa: 'smaa', rain: 8000, grass: 8 },
-  ultra: { label: 'Ultra', pixelRatio: 2, textures: 1024, moonShadow: 4096, torchShadow: 2048, pointShadows: 2, pointShadowSize: 1024, bloom: true, ao: true, aa: 'smaa', rain: 12000, grass: 12 },
+  high: { label: 'High', pixelRatio: 1.25, textures: 1024, moonShadow: 2048, torchShadow: 1024, pointShadows: 2, pointShadowSize: 512, bloom: true, ao: false, aa: 'smaa', rain: 8000, grass: 8 },
+  ultra: { label: 'Ultra', pixelRatio: 1.5, textures: 1024, moonShadow: 4096, torchShadow: 2048, pointShadows: 2, pointShadowSize: 1024, bloom: true, ao: true, aa: 'smaa', rain: 12000, grass: 12 },
 };
 
 export function guessQuality() {
   const mobile = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
   if (mobile) return 'low';
-  const cores = navigator.hardwareConcurrency || 4;
-  return cores >= 8 ? 'high' : 'medium';
+  // Go by the graphics chip, not the CPU: integrated graphics get Medium, dedicated cards High.
+  let gpu = '';
+  try {
+    const gl = document.createElement('canvas').getContext('webgl2');
+    const ext = gl && gl.getExtension('WEBGL_debug_renderer_info');
+    gpu = (ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl?.getParameter(gl.RENDERER)) || '';
+    gl?.getExtension('WEBGL_lose_context')?.loseContext();
+  } catch {
+    /* no WebGL2: the game will say so */
+  }
+  if (/SwiftShader|llvmpipe|Software|Basic Render/i.test(gpu)) return 'low';
+  if (/NVIDIA|GeForce|RTX|GTX|Quadro|Radeon (RX|Pro)|AMD Radeon\(TM\) RX|Arc\b/i.test(gpu)) return 'high';
+  if (/Apple M[2-9]|Apple M\d (Pro|Max|Ultra)/i.test(gpu)) return 'high';
+  return 'medium';
 }
+
+/** Render targets cost memory per pixel; past this many (about 2560 x 1440), drop the pixel ratio. */
+const MAX_PIXELS = 3.7e6;
 
 const GradeShader = {
   uniforms: {
@@ -78,6 +93,12 @@ export class Renderer {
     r.toneMappingExposure = 1.3;
     r.shadowMap.enabled = true;
     r.shadowMap.type = THREE.PCFShadowMap;
+    // When the graphics driver resets (out of memory, a sleeping laptop), say so instead of freezing.
+    this.onContextLost = null;
+    canvas.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+      this.onContextLost?.();
+    });
     this.setQuality(qualityKey, false);
   }
 
@@ -93,7 +114,8 @@ export class Renderer {
     const r = this.renderer;
     const q = this.q;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    this.basePR = q.pixelRatio < 1 ? q.pixelRatio : Math.min(dpr, q.pixelRatio);
+    const cap = Math.sqrt(MAX_PIXELS / Math.max(1, window.innerWidth * window.innerHeight));
+    this.basePR = Math.min(q.pixelRatio < 1 ? q.pixelRatio : Math.min(dpr, q.pixelRatio), cap);
     this.scale = this.scale || 1;
     r.setPixelRatio(this.basePR * this.scale);
     const w = window.innerWidth;
@@ -129,25 +151,20 @@ export class Renderer {
    */
   govern(dt, on = true) {
     if (!this.composer) return;
-    const G = (this.gov ||= { avg: 1 / 60, slow: 0, fast: 0, cool: 2 });
-    G.avg += (dt - G.avg) * 0.05;
+    // Only sustained slowness counts: a hitch (loading, a shader compile) is ignored. Steps only go
+    // down, a few seconds apart, and never back up on their own: flipping resolution or ambient
+    // occlusion back and forth made the picture pump and every change itself caused a stall.
+    const G = (this.gov ||= { avg: 1 / 60, slow: 0, cool: 3 });
+    if (dt > 0.25) return;
+    G.avg += (dt - G.avg) * 0.04;
     G.cool -= dt;
     if (!on || G.cool > 0) return;
-    if (G.avg > 1 / 46) G.slow += dt;
-    else G.slow = 0;
-    if (G.avg < 1 / 57) G.fast += dt;
-    else G.fast = 0;
-    if (G.slow > 1.5) {
-      G.slow = 0;
-      G.cool = 2;
-      if (this.scale > 0.62) this.setScale(this.scale - 0.12);
-      else if (this.ao && this.ao.enabled) this.ao.enabled = false;
-    } else if (G.fast > 6) {
-      G.fast = 0;
-      G.cool = 3;
-      if (this.ao && !this.ao.enabled) this.ao.enabled = true;
-      else if (this.scale < 1) this.setScale(Math.min(1, this.scale + 0.08));
-    }
+    G.slow = G.avg > 1 / 45 ? G.slow + dt : 0;
+    if (G.slow < 2.5) return;
+    G.slow = 0;
+    G.cool = 5;
+    if (this.ao && this.ao.enabled) this.ao.enabled = false;
+    else if (this.scale > 0.65) this.setScale(Math.max(0.6, this.scale - 0.15));
   }
 
   setScale(s) {
@@ -166,6 +183,21 @@ export class Renderer {
       this.camera.updateProjectionMatrix();
     }
     if (this.composer) this.composer.setSize(w, h);
+  }
+
+  /**
+   * Build the scene's shaders ahead of time. They must be built for the buffer the scene is
+   * really drawn into (linear, not tone-mapped), or the work is wasted and play stalls later.
+   */
+  compile(scene, camera) {
+    const r = this.renderer;
+    const prev = r.getRenderTarget();
+    r.setRenderTarget(this.composer ? this.composer.readBuffer : null);
+    try {
+      return r.compileAsync ? r.compileAsync(scene, camera) : (r.compile(scene, camera), Promise.resolve());
+    } finally {
+      r.setRenderTarget(prev);
+    }
   }
 
   render(t, { fade = 0, flash = 0 } = {}) {

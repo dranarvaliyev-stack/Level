@@ -85,6 +85,9 @@ export function canvas(w, h = w) {
   const c = document.createElement('canvas');
   c.width = w;
   c.height = h;
+  // These canvases are read back pixel by pixel while the textures are made: keep them on the CPU.
+  const get = c.getContext.bind(c);
+  c.getContext = (type, opts) => get(type, type === '2d' ? { willReadFrequently: true, ...opts } : opts);
   return c;
 }
 

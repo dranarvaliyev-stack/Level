@@ -83,8 +83,11 @@ export function makeMaterials(lib) {
   M.brick = s(lib.brick, { roughness: 0.95 });
   M.stone = s(lib.stone, { roughness: 1 });
   M.concrete = s(lib.concrete, { roughness: 0.95 });
-  M.rug = s(lib.rug, { roughness: 1 });
-  M.rug2 = s(lib.rug2, { roughness: 1 });
+  // Rugs lie a few millimetres over the floor: pull them forward in depth as well, so the two
+  // never fight (that shows as a shimmering carpet on GPUs with less depth precision).
+  const flat = { roughness: 1, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 };
+  M.rug = s(lib.rug, flat);
+  M.rug2 = s(lib.rug2, flat);
   M.copper = std({ map: lib.copper.map, roughnessMap: lib.copper.roughnessMap, metalness: 1, roughness: 1 });
   M.brass = std({ map: lib.brass.map, roughnessMap: lib.brass.roughnessMap, metalness: 1, roughness: 0.9 });
   M.iron = std({ map: lib.iron.map, roughnessMap: lib.iron.roughnessMap, metalness: 0.85, roughness: 1 });
@@ -458,9 +461,78 @@ export class World {
     const cons = this.zones.cons;
     this.consBody = new THREE.Group();
     this.consBody.name = 'consBody';
-    for (const o of [...cons.children]) if (!o.isLight) this.consBody.add(o);
+    for (const o of [...cons.children]) this.toBody(o);
     cons.add(this.consBody);
     return this;
+  }
+
+  /** Move a conservatory object into the hideable body, leaving any light inside it outside. */
+  toBody(o) {
+    if (o.isLight || o === this.consBody) return;
+    const lights = [];
+    o.traverse((c) => c.isLight && lights.push(c));
+    for (const l of lights) this.zones.cons.attach(l);
+    this.consBody.add(o);
+  }
+
+  /**
+   * Shadow maps are redrawn when something that casts a shadow moves near the light, that same
+   * frame, so moving shadows never stutter; otherwise rarely (lamps) or at a steady rate for the
+   * swaying trees (the moon). Redrawing every shadow map every frame was most of a frame's cost;
+   * redrawing them on a fixed rhythm instead made moving shadows trail and jump.
+   */
+  updateShadows(dt = 1 / 60) {
+    const f = this.frame;
+    const k1 = Math.min(1, dt * 1.5);
+    const p = this._sp || (this._sp = new THREE.Vector3());
+    const shown = (o) => {
+      for (; o; o = o.parent) if (!o.visible) return false;
+      return true;
+    };
+    // Every two seconds, pick up shadow casters added since (people, props the puzzles add).
+    if (!this.movers || f % 120 === 1) {
+      const known = new Set((this.movers || []).map((m) => m.o));
+      this.movers ||= [];
+      this.scene.traverse((o) => {
+        if (o.isMesh && o.castShadow && !o.userData.merged && !known.has(o)) this.movers.push({ o, m: new Float32Array(16), skin: o.isSkinnedMesh, streak: 0 });
+      });
+    }
+    // A point light's shadow is six renders of everything near it (hundreds of draws), the moon's
+    // a few hundred more, so they are redrawn only when something near them moves: at 30 Hz for
+    // people and doors (smooth to the eye), every eighth frame for things that never stop (a
+    // pendulum, the orrery's rings), and now and then otherwise. The moon also keeps a steady
+    // rate for the trees, which sway in the shader.
+    let moon = f % 3 === 0;
+    const near = new Set();
+    for (const mv of this.movers) {
+      const o = mv.o;
+      if (!o.parent) continue;
+      // A skinned body moves its bones, not its own matrix: watch the hips.
+      const src = mv.skin && o.skeleton ? o.skeleton.bones[0].matrixWorld : o.matrixWorld;
+      const e = src.elements;
+      const m = mv.m;
+      let moved = false;
+      for (let k = 0; k < 16; k++)
+        if (Math.abs(e[k] - m[k]) > 1e-5) {
+          moved = true;
+          break;
+        }
+      // How much of the time it has been moving lately (a pendulum pausing at each end still
+      // reads as always moving; a door that swung once settles back to zero).
+      mv.streak += ((moved ? 1 : 0) - mv.streak) * k1;
+      if (!moved && !mv.skin) continue;
+      m.set(e);
+      if (!shown(o)) continue;
+      const constant = !mv.skin && mv.streak > 0.8;
+      if (constant && f % 8 !== 0) continue;
+      p.setFromMatrixPosition(src);
+      if (p.y > -1 && f % 2 === 0) moon = true;
+      for (const l of this.shadowLights) if (l.position.distanceToSquared(p) < (l.distance + 1) ** 2) near.add(l);
+    }
+    if (this.moon && moon) this.moon.shadow.needsUpdate = true;
+    this.shadowLights.forEach((l, i) => {
+      if ((near.has(l) && (f + i) % 2 === 0) || (f + i * 7) % 45 === 0) l.shadow.needsUpdate = true;
+    });
   }
 
   /**
@@ -479,7 +551,7 @@ export class World {
     }
     if (this.consBody.visible === !hide) return;
     // Props the puzzles add later join the body too.
-    if (hide) for (const o of [...this.zones.cons.children]) if (!o.isLight && o !== this.consBody) this.consBody.add(o);
+    if (hide) for (const o of [...this.zones.cons.children]) this.toBody(o);
     this.consBody.visible = !hide;
     if (!hide) {
       // Shadow maps drawn while it was hidden lack it: redraw them now.
@@ -536,6 +608,7 @@ export class World {
         mesh.castShadow = list[0].castShadow;
         mesh.receiveShadow = list[0].receiveShadow;
         mesh.matrixAutoUpdate = false;
+        mesh.userData.merged = true;
         for (const o of list) o.parent.remove(o);
         zone.add(mesh);
         before += list.length;
@@ -1613,13 +1686,8 @@ export class World {
   }
 
   update(dt, t) {
-    // Shadows: the moon's every third frame (trees sway, people walk), lamps in turn every
-    // fourth. Redrawing every shadow map every frame was most of the frame's cost.
     this.frame++;
-    if (this.moon && this.frame % 3 === 0) this.moon.shadow.needsUpdate = true;
-    this.shadowLights.forEach((l, i) => {
-      if ((this.frame + i) % 4 === 0) l.shadow.needsUpdate = true;
-    });
+    this.updateShadows(dt);
     this.gust = (this.gust ?? 1) + ((this.calm ? 0.3 : 1 + 0.35 * Math.sin(t * 0.21) * Math.sin(t * 0.13)) - (this.gust ?? 1)) * Math.min(1, dt * 0.5);
     tickVegetation(t, this.gust);
     // Power fades in with a stutter.

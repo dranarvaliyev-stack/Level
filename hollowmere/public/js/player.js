@@ -237,7 +237,7 @@ export class Avatar {
     this.has = false;
     this.talking = false;
     this.torchOn = false;
-    scene.add(this.g);
+    scene.add(this.g, this.rig.beam, this.rig.beamTarget);
     this.g.visible = false;
   }
 
@@ -265,7 +265,10 @@ export class Avatar {
     this.g.rotation.y = this.yaw;
     const v = Math.hypot(this.g.position.x - before.x, this.g.position.z - before.z) / Math.max(dt, 1e-3);
     this.speed += (Math.min(v, 6) - this.speed) * Math.min(1, dt * 8);
-    if (!this.g.visible) return;
+    if (!this.g.visible) {
+      this.rig.beam.intensity = 0;
+      return;
+    }
     this.rig.update(dt, { speed: this.speed, talking: this.talking, torch: this.torchOn, pitch: this.pitch || 0 });
     if (camPos) {
       const d = camPos.distanceTo(this.g.position);

@@ -15,11 +15,101 @@ import { canvas } from './textures.js';
 
 let asset = null;
 
+let handData = null;
+
 export async function loadCharacterAsset(url = 'assets/models/xbot.glb') {
   if (asset) return asset;
-  const gltf = await new GLTFLoader().loadAsync(new URL(url, document.baseURI).href);
+  const [gltf, hands] = await Promise.all([
+    new GLTFLoader().loadAsync(new URL(url, document.baseURI).href),
+    fetch(new URL('assets/models/hands.json', document.baseURI).href)
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null),
+  ]);
+  handData = hands;
   asset = { scene: gltf.scene, clips: Object.fromEntries(gltf.animations.map((a) => [a.name, a])) };
   return asset;
+}
+
+/**
+ * Real hands: MakeHuman's hand mesh (CC0, see tools/build-hands.mjs), rebuilt on this rig's own
+ * finger joints and skinned to its finger bones. Each vertex was stored relative to the MakeHuman
+ * bones that move it; here the same coordinates are laid on the matching Mixamo bones.
+ */
+function makeHands(surface, bp, material) {
+  if (!handData) return [];
+  const V = THREE.Vector3;
+  const index = new Map(surface.skeleton.bones.map((b, i) => [bname(b), i]));
+  const out = [];
+  for (const side of ['Left', 'Right']) {
+    const H = handData[side];
+    const hand = bp(`${side}Hand`);
+    const size = bp(`${side}HandMiddle1`).distanceTo(hand);
+    const palm = new V().subVectors(bp(`${side}HandIndex1`), hand).cross(new V().subVectors(bp(`${side}HandPinky1`), hand)).normalize();
+    const frames = H.specs.map((sp) => {
+      const a = bp(sp.a);
+      const b = bp(sp.b);
+      const y = b.clone().sub(a).normalize();
+      const z = palm.clone().addScaledVector(y, -palm.dot(y)).normalize();
+      return { a, L: a.distanceTo(b), x: new V().crossVectors(y, z), y, z, skin: index.get(sp.skin) };
+    });
+    const n = H.verts.length;
+    const P = new Float32Array(n * 3);
+    const SI = new Uint16Array(n * 4);
+    const SW = new Float32Array(n * 4);
+    const p = new V();
+    H.verts.forEach((inf, k) => {
+      const acc = new V();
+      const byBone = new Map();
+      for (const [si, w, lx, ly, lz] of inf) {
+        const f = frames[si];
+        p.copy(f.a).addScaledVector(f.x, lx * size).addScaledVector(f.y, ly * f.L).addScaledVector(f.z, lz * size);
+        acc.addScaledVector(p, w);
+        byBone.set(f.skin, (byBone.get(f.skin) || 0) + w);
+      }
+      P.set([acc.x, acc.y, acc.z], k * 3);
+      const top = [...byBone].sort((a, b) => b[1] - a[1]).slice(0, 4);
+      const tw = top.reduce((a, [, w]) => a + w, 0);
+      top.forEach(([bi, w], j) => {
+        SI[k * 4 + j] = bi;
+        SW[k * 4 + j] = w / tw;
+      });
+    });
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(P, 3));
+    geo.setAttribute('skinIndex', new THREE.BufferAttribute(SI, 4));
+    geo.setAttribute('skinWeight', new THREE.BufferAttribute(SW, 4));
+    geo.setIndex(H.tris);
+    geo.computeVertexNormals();
+    const m = new THREE.SkinnedMesh(geo, material);
+    m.name = `${side}HandSkin`;
+    m.position.copy(surface.position);
+    m.quaternion.copy(surface.quaternion);
+    m.scale.copy(surface.scale);
+    surface.parent.add(m);
+    m.bind(surface.skeleton, surface.bindMatrix);
+    m.castShadow = true;
+    m.receiveShadow = true;
+    m.frustumCulled = false;
+    out.push(m);
+  }
+  return out;
+}
+
+/** Drop the X Bot's own mitten hands from a body surface (its geometry is shared by every clone). */
+function removeHandSkin(surface, info) {
+  const g = surface.geometry;
+  if (g.userData.handless || !g.index) return;
+  const idx = g.index.array;
+  const keep = [];
+  for (let t = 0; t < idx.length; t += 3) {
+    const a = idx[t];
+    const b = idx[t + 1];
+    const c = idx[t + 2];
+    if (HAND.test(info[a].bone) && HAND.test(info[b].bone) && HAND.test(info[c].bone)) continue;
+    keep.push(a, b, c);
+  }
+  g.setIndex(keep);
+  g.userData.handless = true;
 }
 
 export const OUTFITS = {
@@ -419,6 +509,9 @@ export function dress(character, { only } = {}) {
     trousers: cloth(O.trousers, { normal: 0.4 }),
     boots: new THREE.MeshStandardMaterial({ color: O.boots, roughness: 0.45, metalness: 0.05 }),
     gloves: new THREE.MeshStandardMaterial({ color: O.gloves, roughness: 0.5 }),
+    // Bare hands: skin with a soft, warm sheen at grazing angles (a cheap stand-in for light
+    // scattering under the skin), a little rougher than the face.
+    hands: new THREE.MeshPhysicalMaterial({ color: O.skin, roughness: 0.6, sheen: 0.2, sheenColor: new THREE.Color(0xd9785a), sheenRoughness: 0.5 }),
     scarf: cloth(O.scarf, { normal: 1.2, sheen: 1 }),
     hair: new THREE.MeshStandardMaterial({ color: O.hair, roughness: 0.6 }),
     hat: O.hat ? cloth(O.hat, { normal: 1.4, sheen: 1 }) : null,
@@ -447,8 +540,8 @@ export function dress(character, { only } = {}) {
   };
   const glove = (v) => HAND.test(v.bone);
   if (only === 'arms') {
-    parts.sleeves = [sleeve('Left', 0.016, 0, 0.03), sleeve('Right', 0.016, 0, 0.03)];
-    parts.gloves = cut(srcs, any3(glove), () => 0.005, M.gloves, 'gloves');
+    parts.sleeves = [sleeve('Left', 0.014, 0.1, 0.055), sleeve('Right', 0.014, 0.1, 0.055)];
+    parts.gloves = handData ? makeHands(surface, bp, M.hands) : cut(srcs, any3(glove), () => 0.005, M.gloves, 'gloves');
     surface.visible = false;
     joints.visible = false;
   } else {
@@ -500,7 +593,10 @@ export function dress(character, { only } = {}) {
       });
     }
     cut(srcs, all3((v) => FEET.has(v.bone) || (LEGS.has(v.bone) && v.y < 0.3)), (v) => (v.y > 0.09 ? 0.034 : 0.018) + (v.y < 0.04 ? 0.004 : 0), M.boots, 'boots');
-    cut(srcs, any3(glove), () => 0.006, M.gloves, 'gloves');
+    if (handData) {
+      removeHandSkin(surface, srcs[0].info);
+      makeHands(surface, bp, M.hands);
+    } else cut(srcs, any3(glove), () => 0.006, M.gloves, 'gloves');
     // Hair: the back and top of the head, fuller at the crown.
     const headFront = (v) => v.nz > 0.3 && v.y < 1.74;
     cut(srcs, all3((v) => v.bone === 'Head' && v.y > 1.56 && !headFront(v)), (v) => 0.01 + Math.max(0, v.y - 1.62) * 0.09, M.hair, 'hair');
@@ -720,10 +816,10 @@ export class CharacterRig {
     hold(this.bones.RightHand, this.radio, new THREE.Vector3(-0.065, -0.035, 0.005), Q_RADIO_R);
     hold(this.bones.LeftHand, this.torch, new THREE.Vector3(0.07, -0.035, 0), Q_TORCH);
     this.beam = new THREE.SpotLight(0xfff0d8, 0, 14, Math.PI / 8, 0.5, 1.6);
-    this.beam.position.set(0, 0, 0.11);
+    // The beam lives at the scene root (the owner adds it) and follows the torch each frame.
+    // Inside the body it would drop out of the light list whenever the body is hidden, and
+    // every material would recompile when it came back.
     this.beamTarget = new THREE.Object3D();
-    this.beamTarget.position.set(0, 0, 4);
-    this.torch.add(this.beam, this.beamTarget);
     this.beam.target = this.beamTarget;
     this.speed = 0;
     this.talk = 0;
@@ -777,6 +873,12 @@ export class CharacterRig {
     _q.setFromAxisAngle(new THREE.Vector3(1, 0, 0), -this.look * 0.7);
     B.Head.quaternion.multiply(_q);
     this.beam.intensity = this.torchOn > 0.5 ? 14 : 0;
+    if (this.beam.intensity > 0) {
+      this.torch.updateWorldMatrix(true, false);
+      this.beam.position.set(0, 0, 0.11).applyMatrix4(this.torch.matrixWorld);
+      this.beamTarget.position.set(0, 0, 4).applyMatrix4(this.torch.matrixWorld);
+      this.beamTarget.updateMatrixWorld();
+    }
   }
 }
 
@@ -790,7 +892,7 @@ export const FP = {
   leftTalk: [0.1, 0.12, 0.14],
   right: [0.215, -0.25, -0.5],
   dim: 0.5,
-  cuff: [0.066, 0.074, 0.06, 0.055], // radius at the elbow end, at the wrist end, length, distance back from the wrist
+  skinDim: 0.85,
 };
 
 export class FirstPersonArms {
@@ -822,7 +924,8 @@ export class FirstPersonArms {
           o.frustumCulled = false;
           // Up against the lens the cloth reads too bright: take it down a little.
           o.material = o.material.clone();
-          if (o.material.color) o.material.color.multiplyScalar(FP.dim);
+          // Cloth up against the lens reads too bright; skin only a touch.
+          if (o.material.color) o.material.color.multiplyScalar(/HandSkin$/.test(o.name) ? FP.skinDim : FP.dim);
           if (o.material.sheen !== undefined) o.material.sheen = 0.25;
           // Close up, a smooth sleeve reads as plastic: rough it up and deepen the weave.
           if (o.material.normalMap) {
@@ -832,25 +935,6 @@ export class FirstPersonArms {
           if (o.name === 'gloves' || o.material.name === 'gloves') o.material.roughness = 0.82;
         }
       });
-      // A turned-back cuff at each wrist, so the sleeve ends in cloth rather than a cut tube.
-      const coat = d.root.getObjectByName('LeftSleeve')?.material;
-      if (coat) {
-        const cuffMat = coat.clone();
-        cuffMat.color = coat.color.clone().multiplyScalar(0.72);
-        cuffMat.side = THREE.DoubleSide;
-        for (const side of ['Left', 'Right']) {
-          const F = d.bones[`${side}ForeArm`].getWorldPosition(new THREE.Vector3());
-          const H = d.bones[`${side}Hand`].getWorldPosition(new THREE.Vector3());
-          const dir = H.clone().sub(F).normalize();
-          const g = new THREE.CylinderGeometry(FP.cuff[1], FP.cuff[0], FP.cuff[2], 22, 1, true);
-          g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir));
-          const cuff = new THREE.Mesh(g, cuffMat);
-          attach(d.bones[`${side}ForeArm`], cuff, H.clone().sub(dir.clone().multiplyScalar(FP.cuff[3])));
-          cuff.castShadow = false;
-          cuff.renderOrder = 10;
-          cuff.frustumCulled = false;
-        }
-      }
       // Sit the rig so the shoulders are just below and behind the eye.
       d.root.rotation.y = Math.PI; // the rig faces +z; the camera looks down -z
       d.root.updateMatrixWorld(true);

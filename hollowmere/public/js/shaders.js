@@ -76,6 +76,7 @@ export function fireMaterial() {
     depthWrite: false,
     blending: THREE.AdditiveBlending,
     side: THREE.DoubleSide,
+    forceSinglePass: true,
     uniforms: { uTime: { value: 0 }, uIntensity: { value: 1 } },
     vertexShader: /* glsl */ `
       varying vec2 vUv;
@@ -109,6 +110,7 @@ export function shaftMaterial(color = new THREE.Color(0.55, 0.65, 0.9), strength
     depthWrite: false,
     blending: THREE.AdditiveBlending,
     side: THREE.DoubleSide,
+    forceSinglePass: true,
     uniforms: { uTime: { value: 0 }, uColor: { value: color }, uStrength: { value: strength }, uFlash: { value: 0 } },
     vertexShader: /* glsl */ `
       varying vec2 vUv; varying vec3 vWorld;
@@ -237,6 +239,9 @@ export function resonatorMaterial() {
     depthWrite: false,
     blending: THREE.AdditiveBlending,
     side: THREE.DoubleSide,
+    // Additive and depth-free, so one pass looks the same as three's back-then-front pair,
+    // which swaps shader variants every frame.
+    forceSinglePass: true,
     uniforms: { uTime: { value: 0 }, uPower: { value: 0 } },
     vertexShader: /* glsl */ `
       varying vec3 vN; varying vec3 vP; varying vec3 vView;

@@ -146,6 +146,22 @@ async function boot() {
   });
 
   R = new Renderer($('view'), settings.quality);
+  R.onContextLost = () => {
+    // The graphics driver dropped us (usually out of video memory): come back one step lower.
+    const order = ['low', 'medium', 'high', 'ultra'];
+    const i = order.indexOf(settings.quality);
+    if (i > 0) settings.quality = order[i - 1];
+    saveSettings();
+    try {
+      document.exitPointerLock?.();
+    } catch {
+      /* not locked */
+    }
+    for (const el of document.querySelectorAll('.screen.show')) el.classList.remove('show');
+    $('loading-line').textContent = `The graphics card reset. Restarting at ${QUALITY[settings.quality].label} quality…`;
+    show('loading');
+    setTimeout(() => location.reload(), 2500);
+  };
   scene = new THREE.Scene();
   scene.fog = new THREE.FogExp2(0x080a10, 0.011);
   camera = new THREE.PerspectiveCamera(settings.fov, innerWidth / innerHeight, 0.03, 900);
@@ -205,7 +221,7 @@ async function boot() {
     game.avatars[c].g.visible = true;
   }
   player.view.root.visible = true;
-  await (R.renderer.compileAsync ? R.renderer.compileAsync(scene, camera) : R.renderer.compile(scene, camera));
+  await R.compile(scene, camera);
   for (const c of ['mira', 'theo']) {
     game.rigs[c].root.visible = false;
     game.avatars[c].g.visible = false;
@@ -221,6 +237,31 @@ async function boot() {
   enterMenu();
   setTimeout(() => show('loading', false), 300);
   requestAnimationFrame(loop);
+  setTimeout(prewarmZones, 1200);
+}
+
+/**
+ * Every set of rooms you can see has its own light count, and three.js builds a shader per
+ * light count. Build them all quietly on the title screen, one set at a time, so walking
+ * into a new part of the house never stalls a frame.
+ */
+async function prewarmZones() {
+  if (!R.renderer.compileAsync) return;
+  const sets = [['mira'], ['mira', 'cons'], ['theo', 'cons'], ['theo'], ['cons']];
+  const shown = Object.fromEntries(Object.entries(world.zones).map(([k, g]) => [k, g.visible]));
+  for (const set of sets) {
+    if (game.mode !== 'menu' && game.mode !== 'lobby') return;
+    world.setVisibleZones(set);
+    const job = R.compile(scene, camera);
+    for (const [k, g] of Object.entries(world.zones)) g.visible = shown[k];
+    try {
+      await job;
+    } catch {
+      return;
+    }
+    await new Promise((r) => setTimeout(r, 120));
+    for (const [k, g] of Object.entries(world.zones)) shown[k] = g.visible;
+  }
 }
 
 function tick() {
@@ -1250,6 +1291,8 @@ function loop() {
     A.g.visible = A.has && (S.valves || Math.abs(A.g.position.y - player.pos.y) < 2);
     A.update(dt, t, camera.getWorldPosition(camPos));
   }
+  // A partner who is not shown keeps their torch light in the list, just dark.
+  for (const A of Object.values(game.avatars)) if (!A.g.visible) A.rig.beam.intensity = 0;
   if (audio.ready) audio.setListener(camera.getWorldPosition(camPos), new THREE.Vector3(0, 0, -1).applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion())));
   world.occlude(camera.getWorldPosition(camPos));
   R.govern(raw, settings.fps && game.mode !== 'menu');
