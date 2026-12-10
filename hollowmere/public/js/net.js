@@ -136,7 +136,15 @@ const PEER_ERRORS = {
   'socket-error': () => 'Could not reach the matchmaking server. Check your internet connection.',
   'browser-incompatible': () => 'This browser cannot do peer-to-peer play. Try a current Chrome, Edge, Firefox or Safari.',
   'webrtc': () => 'The connection between your browsers failed. A strict firewall or VPN may be blocking it.',
+  embedded: () => 'Playing with a friend does not work inside this embedded preview, which blocks connections between browsers. Open the game at its own web address to play together, or play with the companion here.',
 };
+const FRAMED = (() => {
+  try {
+    return window.top !== window;
+  } catch {
+    return true;
+  }
+})();
 
 export class PeerNet extends Emitter {
   constructor() {
@@ -153,6 +161,7 @@ export class PeerNet extends Emitter {
   }
 
   async connect() {
+    if (typeof RTCPeerConnection === 'undefined') throw new Error(PEER_ERRORS[FRAMED ? 'embedded' : 'browser-incompatible']());
     this.Peer = await loadPeerJS();
     // Closing the tab: tell the other side now rather than letting it time out.
     this.onHide = () => this.close();
@@ -189,6 +198,8 @@ export class PeerNet extends Emitter {
   }
 
   fail(type, code) {
+    // Embedded previews (an iframe with a strict sandbox) block the matchmaking socket and WebRTC.
+    if (FRAMED && type !== 'peer-unavailable') type = 'embedded';
     const f = PEER_ERRORS[type] || (() => 'Something went wrong with the connection.');
     this.emit({ t: 'error', msg: f(code) });
   }

@@ -11,10 +11,10 @@ import { FXAAPass } from 'three/addons/postprocessing/FXAAPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 
 export const QUALITY = {
-  low: { label: 'Low', pixelRatio: 0.75, textures: 512, moonShadow: 1024, torchShadow: 512, pointShadows: 0, pointShadowSize: 256, bloom: true, ao: false, aa: 'fxaa', rain: 2500 },
-  medium: { label: 'Medium', pixelRatio: 1, textures: 1024, moonShadow: 2048, torchShadow: 1024, pointShadows: 1, pointShadowSize: 512, bloom: true, ao: false, aa: 'fxaa', rain: 5000 },
-  high: { label: 'High', pixelRatio: 1.25, textures: 1024, moonShadow: 2048, torchShadow: 1024, pointShadows: 2, pointShadowSize: 512, bloom: true, ao: true, aa: 'smaa', rain: 8000 },
-  ultra: { label: 'Ultra', pixelRatio: 2, textures: 1024, moonShadow: 4096, torchShadow: 2048, pointShadows: 2, pointShadowSize: 1024, bloom: true, ao: true, aa: 'smaa', rain: 12000 },
+  low: { label: 'Low', pixelRatio: 0.75, textures: 512, moonShadow: 1024, torchShadow: 512, pointShadows: 0, pointShadowSize: 256, bloom: true, ao: false, aa: 'fxaa', rain: 2500, grass: 2.5 },
+  medium: { label: 'Medium', pixelRatio: 1, textures: 1024, moonShadow: 2048, torchShadow: 1024, pointShadows: 1, pointShadowSize: 512, bloom: true, ao: false, aa: 'fxaa', rain: 5000, grass: 5 },
+  high: { label: 'High', pixelRatio: 1.25, textures: 1024, moonShadow: 2048, torchShadow: 1024, pointShadows: 2, pointShadowSize: 512, bloom: true, ao: true, aa: 'smaa', rain: 8000, grass: 8 },
+  ultra: { label: 'Ultra', pixelRatio: 2, textures: 1024, moonShadow: 4096, torchShadow: 2048, pointShadows: 2, pointShadowSize: 1024, bloom: true, ao: true, aa: 'smaa', rain: 12000, grass: 12 },
 };
 
 export function guessQuality() {

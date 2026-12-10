@@ -13,7 +13,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import * as P from './props.js';
 import { repeatSet, canvas } from './textures.js';
 import { paintingCanvas, photoCanvas } from './docs.js';
-import { forest, tickVegetation } from './vegetation.js';
+import { forest, meadow, tickVegetation } from './vegetation.js';
 import { skyMaterial, fireMaterial, shaftMaterial, rainMaterial, dustMaterial, emberMaterial } from './shaders.js';
 
 export const T = 0.2; // wall thickness
@@ -453,7 +453,39 @@ export class World {
     this.buildLights();
     this.buildDust();
     this.batchStatic();
+    // The conservatory's meshes go in a body of their own, apart from its lights, so they can be
+    // skipped when walls hide them without changing the light count (which recompiles shaders).
+    const cons = this.zones.cons;
+    this.consBody = new THREE.Group();
+    this.consBody.name = 'consBody';
+    for (const o of [...cons.children]) if (!o.isLight) this.consBody.add(o);
+    cons.add(this.consBody);
     return this;
+  }
+
+  /**
+   * Cheap occlusion. From the study the conservatory shows only through two doorways on one line
+   * (the study's east door and the bookcase door, both at z = 0); anywhere else in the study, walls
+   * hide its few hundred draws.
+   */
+  occlude(eye) {
+    let hide = false;
+    const S = ROOMS.study;
+    if (eye.y > -1 && eye.x < S.x1 - 0.05 && eye.x > S.x0) {
+      const t = (ROOMS.conservatory.x0 - eye.x) / (S.x1 - eye.x);
+      const a = eye.z + (-0.6 - eye.z) * t;
+      const b = eye.z + (0.6 - eye.z) * t;
+      hide = Math.max(a, b) < -0.8 || Math.min(a, b) > 0.8;
+    }
+    if (this.consBody.visible === !hide) return;
+    // Props the puzzles add later join the body too.
+    if (hide) for (const o of [...this.zones.cons.children]) if (!o.isLight && o !== this.consBody) this.consBody.add(o);
+    this.consBody.visible = !hide;
+    if (!hide) {
+      // Shadow maps drawn while it was hidden lack it: redraw them now.
+      if (this.moon) this.moon.shadow.needsUpdate = true;
+      for (const l of this.shadowLights) l.shadow.needsUpdate = true;
+    }
   }
 
   /**
@@ -1233,7 +1265,7 @@ export class World {
     // Lake to the east with a mirror-like surface.
     const lake = new THREE.Mesh(new THREE.CircleGeometry(70, 64), new THREE.MeshStandardMaterial({ color: 0x05080c, roughness: 0.06, metalness: 0.9, envMapIntensity: 1.5 }));
     lake.rotation.x = -Math.PI / 2;
-    lake.position.set(95, -0.02, 10);
+    lake.position.set(118, -0.02, 10);
     lake.receiveShadow = true;
     this.zones.outside.add(lake);
 
@@ -1246,7 +1278,7 @@ export class World {
       const d = 24 + Math.random() ** 1.4 * 110;
       const x = 4 + Math.cos(a) * d * 1.3;
       const z = Math.sin(a) * d;
-      if (Math.hypot(x - 95, z - 10) < 74 || (x > -36 && x < 44 && Math.abs(z) < 18)) continue;
+      if (Math.hypot(x - 118, z - 10) < 74 || (x > -36 && x < 44 && Math.abs(z) < 18)) continue;
       if (spots.some((s) => Math.hypot(s.x - x, s.z - z) < 4.5)) continue;
       const near = Math.hypot(x - 8, z) < 52;
       spots.push({ x, z, s: 0.75 + Math.random() * 0.75, w: 0.85 + Math.random() * 0.35, shadow: near });
@@ -1440,6 +1472,46 @@ export class World {
       this.zones[zone].add(b);
       this.collider(x - r * 0.7, x + r * 0.7, z - r * 0.7, z + r * 0.7, -1, 2);
     }
+    // Grass: thick in the beds and borders, thinner and shorter beside the stepping stones.
+    const roses = [
+      [16.4, -5.4, 0.6],
+      [18.0, 5.2, 0.55],
+      [23.3, -5.6, 0.7],
+      [30.8, 5.3, 0.6],
+      [31.2, -5.1, 0.5],
+    ];
+    const lamps = [
+      [14.6, -3.4],
+      [21.5, 2.6],
+      [28.5, -2.3],
+    ];
+    const smooth = (a, b, v) => Math.min(1, Math.max(0, (v - a) / (b - a)));
+    const keep = (x, z) => {
+      if (x < x0 + 0.15) return false;
+      if (x < 15.75 && Math.abs(z) < 3.25) return false; // terrace
+      if (Math.abs(z) > 6.9 && Math.abs(z) < 8.45) return false; // hedges
+      if (x > 33.45 && x < 34.4) return false; // the far wall
+      if (x > 25.3 && x < 27.1 && z > 6.7 && z < 8.6) return false; // bench
+      for (const [rx, rz, r] of roses) if (Math.hypot(x - rx, z - rz) < r * 0.85) return false;
+      for (const [lx, lz] of lamps) if (Math.hypot(x - lx, z - lz) < 0.22) return false;
+      if (x > 15.7 && x < 33.4) {
+        const pz = Math.sin(((x - 16.2) / 0.78) * 0.32) * 1.1;
+        const dz = Math.abs(z - pz);
+        if (dz < 0.4) return false;
+        return smooth(0.4, 1.1, dz);
+      }
+      return true;
+    };
+    const dens = this.q.grass ?? 6;
+    this.zones[zone].add(meadow({ x0, x1: 46, z0: -8.6, z1: 8.6, density: dens, keep }));
+    // Rougher, sparser grass beyond the hedges and the far wall, out to the trees.
+    const beyond = (x, z) => (Math.abs(z) > 8.45 || x > 34.4) && !(Math.abs(z) < 8.6 && x < 34.4);
+    for (const [za, zb] of [
+      [-18, -8.6],
+      [8.6, 18],
+    ])
+      this.zones[zone].add(meadow({ x0, x1: 46, z0: za, z1: zb, density: dens * 0.45, keep: beyond, seed: 19 }));
+
     this.anchors.garden = { pos: new THREE.Vector3(19, 0, 0), zone };
   }
 

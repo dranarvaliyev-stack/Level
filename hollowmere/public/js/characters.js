@@ -782,6 +782,17 @@ export class CharacterRig {
 
 // ---------- your own arms in first person ----------
 
+/** Where the first-person arms sit, in camera space (metres). Shoulders sit low and a little
+ * forward so the forearms enter from the bottom corners instead of filling the lens. */
+export const FP = {
+  shoulder: [0, -0.5, -0.1],
+  left: [-0.2, -0.24, -0.5],
+  leftTalk: [0.1, 0.12, 0.14],
+  right: [0.215, -0.25, -0.5],
+  dim: 0.5,
+  cuff: [0.066, 0.074, 0.06, 0.055], // radius at the elbow end, at the wrist end, length, distance back from the wrist
+};
+
 export class FirstPersonArms {
   constructor(camera) {
     this.camera = camera;
@@ -811,15 +822,39 @@ export class FirstPersonArms {
           o.frustumCulled = false;
           // Up against the lens the cloth reads too bright: take it down a little.
           o.material = o.material.clone();
-          if (o.material.color) o.material.color.multiplyScalar(0.62);
+          if (o.material.color) o.material.color.multiplyScalar(FP.dim);
           if (o.material.sheen !== undefined) o.material.sheen = 0.25;
+          // Close up, a smooth sleeve reads as plastic: rough it up and deepen the weave.
+          if (o.material.normalMap) {
+            o.material.roughness = 0.9;
+            o.material.normalScale.setScalar(0.9);
+          }
+          if (o.name === 'gloves' || o.material.name === 'gloves') o.material.roughness = 0.82;
         }
       });
+      // A turned-back cuff at each wrist, so the sleeve ends in cloth rather than a cut tube.
+      const coat = d.root.getObjectByName('LeftSleeve')?.material;
+      if (coat) {
+        const cuffMat = coat.clone();
+        cuffMat.color = coat.color.clone().multiplyScalar(0.72);
+        cuffMat.side = THREE.DoubleSide;
+        for (const side of ['Left', 'Right']) {
+          const F = d.bones[`${side}ForeArm`].getWorldPosition(new THREE.Vector3());
+          const H = d.bones[`${side}Hand`].getWorldPosition(new THREE.Vector3());
+          const dir = H.clone().sub(F).normalize();
+          const g = new THREE.CylinderGeometry(FP.cuff[1], FP.cuff[0], FP.cuff[2], 22, 1, true);
+          g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir));
+          const cuff = new THREE.Mesh(g, cuffMat);
+          attach(d.bones[`${side}ForeArm`], cuff, H.clone().sub(dir.clone().multiplyScalar(FP.cuff[3])));
+          cuff.castShadow = false;
+          cuff.renderOrder = 10;
+          cuff.frustumCulled = false;
+        }
+      }
       // Sit the rig so the shoulders are just below and behind the eye.
       d.root.rotation.y = Math.PI; // the rig faces +z; the camera looks down -z
       d.root.updateMatrixWorld(true);
-      const neck = d.bones.Neck.getWorldPosition(new THREE.Vector3());
-      d.root.position.set(-neck.x, -neck.y - 0.44, -neck.z + 0.06);
+      d.neck = d.bones.Neck.getWorldPosition(new THREE.Vector3());
       this.rigs[c] = d;
       this.root.add(d.root);
     }
@@ -838,6 +873,7 @@ export class FirstPersonArms {
     if (!this.character) return;
     const d = this.rigs[this.character];
     const B = d.bones;
+    d.root.position.set(FP.shoulder[0] - d.neck.x, FP.shoulder[1] - d.neck.y, FP.shoulder[2] - d.neck.z);
     this.swayX *= 1 - Math.min(1, dt * 6);
     this.swayY *= 1 - Math.min(1, dt * 6);
     const bx = Math.cos(bob * Math.PI * 0.5) * 0.008 * amt;
@@ -848,10 +884,10 @@ export class FirstPersonArms {
     const toWorld = (x, y, z) => new THREE.Vector3(x, y, z).applyMatrix4(cam.matrixWorld);
     const R = this.talk;
     // Left hand: the radio, low at the side; raised toward the mouth while you talk.
-    const lt = toWorld(-0.165 + R * 0.09, -0.21 + R * 0.11, -0.43 + R * 0.13);
+    const lt = toWorld(FP.left[0] + R * FP.leftTalk[0], FP.left[1] + R * FP.leftTalk[1], FP.left[2] + R * FP.leftTalk[2]);
     reach(B.LeftArm, B.LeftForeArm, B.LeftHand, lt, toWorld(-0.9, -0.6, 0.1));
     // Right hand: the torch, out in front and a little to the right.
-    const rt = toWorld(0.2, -0.235, -0.43);
+    const rt = toWorld(FP.right[0], FP.right[1], FP.right[2]);
     reach(B.RightArm, B.RightForeArm, B.RightHand, rt, toWorld(1.1, -0.7, 0.1));
     // Hands: the torch fist points where we look; the radio stands up in the left palm and
     // tips toward the mouth while we talk.

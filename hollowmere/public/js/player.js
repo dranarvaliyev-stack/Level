@@ -186,6 +186,8 @@ export class Player {
 
     this.torchLevel += ((this.torchOn ? 1 : 0) - this.torchLevel) * Math.min(1, dt * 20);
     this.torch.intensity = 15 * this.torchLevel * (0.97 + Math.random() * 0.03);
+    // A dark torch casts nothing: skip its shadow pass (a few hundred draws) until it is lit again.
+    this.torch.shadow.autoUpdate = this.torchLevel > 0.01;
     this.view.update(dt, this.bob, this.bobAmt, this.torchLevel);
   }
 

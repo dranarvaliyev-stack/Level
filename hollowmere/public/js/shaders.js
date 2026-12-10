@@ -56,9 +56,14 @@ export function skyMaterial() {
         col = mix(col, cloudCol, cloud * smoothstep(-0.05, 0.15, d.y));
         col += uFlash * vec3(0.18, 0.2, 0.28) * (1.0 - cloud * 0.4);
         // Stars between clouds
-        vec2 sp = d.xz / max(d.y, 0.05) * 60.0;
-        float star = step(0.9975, hash(floor(sp))) * (1.0 - cloud) * smoothstep(0.15, 0.5, d.y);
-        col += vec3(star) * 0.5;
+        // Stars between clouds: round points of a fixed angular size, on a grid of directions.
+        vec3 q = d * 220.0;
+        vec3 cell = floor(q);
+        float sh = hash(cell.xy + cell.z * 17.31);
+        float dotS = smoothstep(0.16, 0.0, length(fract(q) - 0.5));
+        float tw = 0.65 + 0.35 * sin(uTime * (1.5 + sh * 4.0) + sh * 60.0);
+        float star = step(0.993, sh) * dotS * tw * (1.0 - cloud) * smoothstep(0.12, 0.45, d.y) * (1.0 - uDawn);
+        col += vec3(0.8, 0.85, 1.0) * star * 0.32;
         gl_FragColor = vec4(col, 1.0);
       }
     `,
@@ -134,19 +139,28 @@ export function rainMaterial() {
     vertexShader: /* glsl */ `
       attribute float aEnd; attribute float aSpeed;
       uniform float uTime; uniform float uHeight;
-      varying float vEnd;
+      varying float vEnd; varying float vFade;
       void main() {
         vec3 p = position;
-        float y = mod(p.y - uTime * aSpeed, uHeight) - 2.0;
-        p.y = y - aEnd * 0.45;
-        p.x += aEnd * 0.06;
+        // A drop's streak is as long as the distance it falls during a long exposure, slanted by the wind.
+        // Streaks stop at the ground, so none fall through into the cellar below the garden.
+        float len = aSpeed * 0.055;
+        p.y = mod(p.y - uTime * aSpeed, uHeight) + len - aEnd * len;
+        p.x += aEnd * len * 0.14;
         vEnd = aEnd;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+        vec4 mv = modelViewMatrix * vec4(p, 1.0);
+        // Far streaks shrink below a pixel and read as dots, so they fade out with distance.
+        vFade = smoothstep(34.0, 6.0, -mv.z) * smoothstep(0.4, 1.6, -mv.z);
+        gl_Position = projectionMatrix * mv;
       }
     `,
     fragmentShader: /* glsl */ `
-      uniform float uFlash; uniform float uAlpha; varying float vEnd;
-      void main() { float a = (1.0 - vEnd) * (0.16 + uFlash * 0.6) * uAlpha; gl_FragColor = vec4(vec3(0.6, 0.7, 0.85) * a, a); }
+      uniform float uFlash; uniform float uAlpha; varying float vEnd; varying float vFade;
+      void main() {
+        float body = smoothstep(0.0, 0.25, vEnd) * (1.0 - vEnd);
+        float a = body * vFade * (0.22 + uFlash * 0.7) * uAlpha;
+        gl_FragColor = vec4(vec3(0.62, 0.7, 0.82) * a, a);
+      }
     `,
   });
 }

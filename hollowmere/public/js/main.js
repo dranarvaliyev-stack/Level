@@ -428,7 +428,7 @@ async function startOnline(kind, code) {
   try {
     await net.connect();
   } catch (err) {
-    $('menu-error').textContent = `${err.message} You can still play with a companion.`;
+    $('menu-error').textContent = /companion/.test(err.message) ? err.message : `${err.message} You can still play with a companion.`;
     return;
   }
   attachNet(net);
@@ -1251,6 +1251,7 @@ function loop() {
     A.update(dt, t, camera.getWorldPosition(camPos));
   }
   if (audio.ready) audio.setListener(camera.getWorldPosition(camPos), new THREE.Vector3(0, 0, -1).applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion())));
+  world.occlude(camera.getWorldPosition(camPos));
   R.govern(raw, settings.fps && game.mode !== 'menu');
   R.render(t, { fade, flash: world.flash });
 

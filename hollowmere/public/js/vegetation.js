@@ -389,3 +389,124 @@ export function leafShellGeometry(r, seed = 1) {
   shellCache.set(key, merged);
   return merged;
 }
+
+// ---------- grass ----------
+
+/** One clump: a tuft of tapered, curving blades, roots spread over a small disc. Normals lean up so
+ * the tuft is lit like the lawn it stands in, whichever side you see it from. */
+function grassClump(seed, blades = 11) {
+  const r = rng(seed);
+  const pos = [];
+  const nor = [];
+  const col = [];
+  const uv = [];
+  const idx = [];
+  const SEG = 3;
+  for (let b = 0; b < blades; b++) {
+    const a = r() * Math.PI * 2;
+    const d = Math.sqrt(r()) * 0.13;
+    const bx = Math.cos(a) * d;
+    const bz = Math.sin(a) * d;
+    const h = 0.14 + r() * 0.3;
+    const w = 0.011 + r() * 0.01;
+    const face = r() * Math.PI; // the blade's flat side
+    const fx = Math.cos(face);
+    const fz = Math.sin(face);
+    const lean = a + (r() - 0.5) * 1.2; // blades lean outward, roughly
+    const bend = 0.25 + r() * 0.45;
+    const shade = 0.75 + r() * 0.35;
+    const dry = r() < 0.18; // a few straw-coloured blades
+    const base = pos.length / 3;
+    for (let s = 0; s <= SEG; s++) {
+      const t = s / SEG;
+      const off = bend * t * t * h;
+      const cx = bx + Math.cos(lean) * off;
+      const cz = bz + Math.sin(lean) * off;
+      const y = h * t * (1 - bend * 0.25 * t);
+      const hw = w * (1 - t * 0.75); // blunt tips: needle-thin ones shimmer
+      for (const sd of [-1, 1]) {
+        pos.push(cx + fx * hw * sd, y, cz + fz * hw * sd);
+        // Mostly up, a little toward the blade's face: soft, two-sided lighting.
+        nor.push(-fz * 0.35, 1, fx * 0.35);
+        // Linear colours: dark at the root, a deep green toward the tip.
+        const g = (0.3 + t * 0.7) * shade;
+        if (dry) col.push(0.2 * g, 0.15 * g, 0.06 * g);
+        else col.push(0.055 * g, 0.105 * g, 0.03 * g);
+        uv.push(t, sd > 0 ? 1 : 0);
+      }
+      if (s < SEG) {
+        const i = base + s * 2;
+        idx.push(i, i + 1, i + 2, i + 1, i + 3, i + 2);
+      }
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  g.normalizeNormals();
+  return g;
+}
+
+let grassMat = null;
+function grassMaterial() {
+  if (grassMat) return grassMat;
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0, envMapIntensity: 0.35, side: THREE.DoubleSide });
+  addWind(m, { sway: 160, flutter: 0 });
+  const withWind = m.onBeforeCompile;
+  m.onBeforeCompile = (shader, r) => {
+    withWind(shader, r);
+    // Keep the up-leaning normal on both faces (three flips it for back faces).
+    shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize( vNormal );');
+  };
+  m.customProgramCacheKey = () => 'grass';
+  grassMat = m;
+  return m;
+}
+
+/**
+ * Instanced grass over a rectangle, in cells so off-screen patches are culled.
+ * `keep(x, z)` returns false where grass must not grow (paths, beds, walls).
+ */
+export function meadow({ x0, x1, z0, z1, density = 8, cell = 8, keep = () => true, seed = 7 }) {
+  const group = new THREE.Group();
+  group.name = 'grass';
+  const variants = [grassClump(seed), grassClump(seed + 1), grassClump(seed + 2, 9)];
+  const mat = grassMaterial();
+  const r = rng(seed * 13 + 5);
+  const m4 = new THREE.Matrix4();
+  const q = new THREE.Quaternion();
+  const up = new THREE.Vector3(0, 1, 0);
+  let k = 0;
+  for (let cx = x0; cx < x1; cx += cell)
+    for (let cz = z0; cz < z1; cz += cell) {
+      // One draw per cell: a single tuft shape, varied by turn and scale, so cells stay cheap
+      // and patches off screen are culled.
+      const w = Math.min(cell, x1 - cx);
+      const d = Math.min(cell, z1 - cz);
+      const n = Math.round(w * d * density);
+      const list = [];
+      for (let i = 0; i < n; i++) {
+        const x = cx + r() * w;
+        const z = cz + r() * d;
+        const v = keep(x, z);
+        if (!v) continue;
+        // Shorter grass where it is trodden (keep returns a vigour from 0 to 1 there).
+        const s = (0.7 + r() * 0.6) * (v === true ? 1 : 0.55 + 0.45 * v);
+        q.setFromAxisAngle(up, r() * Math.PI * 2);
+        m4.compose(new THREE.Vector3(x, 0, z), q, new THREE.Vector3(s, s * (0.8 + r() * 0.4), s));
+        list.push(m4.clone());
+      }
+      if (!list.length) continue;
+      const im = new THREE.InstancedMesh(variants[k++ % variants.length], mat, list.length);
+      list.forEach((mm, i) => im.setMatrixAt(i, mm));
+      im.receiveShadow = true;
+      im.castShadow = false;
+      im.userData.dynamic = true; // never merged into the static batches
+      im.computeBoundingSphere();
+      group.add(im);
+    }
+  return group;
+}
