@@ -34,19 +34,38 @@ Hold **V** to talk to a friend by voice, or to the companion (see below). Press 
 
 ### Talking with the companion out loud
 
-With the companion, hold **V** and speak, then let go. Your browser turns your words into text as you talk (you see them above the subtitles), and the companion answers in its own voice over the radio. Speech-to-text needs Chrome, Edge or Safari. The companion's voice uses the best voice your system has for each sibling: on Windows and in Edge, the "Natural" voices; in Chrome, Google's. Turn it off under Settings → *The companion speaks its lines out loud*.
+With the companion the radio has an open mic: just talk. It hears when you start and stop speaking, writes down what you said, and your sibling answers out loud, a sentence at a time as the reply is written. You can talk over them to cut in. Press **M** to mute or unmute the mic, or hold **V** to talk only while the key is down. Settings → *Open mic* turns hands-free listening off.
+
+The radio tries every way it has to hear you, best first, and moves on by itself when one fails:
+
+1. **A voice service** (ElevenLabs Scribe or Fish Audio), when a key is set (see below).
+2. **Your browser's own speech recognition** (Chrome, Edge, Safari).
+3. **Whisper running inside the page** (works in any modern browser, with no account). The first time, it downloads a speech model of about 80 MB, then works offline. The progress shows on the mic line.
+
+What your sibling says to you is screened against what you just heard, so the radio does not answer its own echo.
+
+#### Real human voices
+
+Mira, Theo and Grandpa Elias can speak with recorded human voices from [ElevenLabs](https://elevenlabs.io) or [Fish Audio](https://fish.audio): a warm woman's voice for Mira, a younger man's for Theo, and an old man's for Elias. Without a key, the game falls back to the best voice your browser has.
+
+- **On the Node server**, set `ELEVENLABS_API_KEY` or `FISH_API_KEY`. The server speaks and listens for everyone who plays on it, and the key never reaches the browser. `HOLLOWMERE_VOICE=elevenlabs|fish|off` picks a provider. `HOLLOWMERE_VOICE_MIRA`, `HOLLOWMERE_VOICE_THEO` and `HOLLOWMERE_VOICE_ELIAS` swap in any voice ID from your voice library.
+- **On a static host**, paste an ElevenLabs or Fish Audio key in Settings. It is kept only in that browser and sent only to that service.
+
+ElevenLabs speech uses `eleven_v4_turbo` (falling back to `eleven_flash_v2_5`) and listens with `scribe_v3`. Fish Audio uses `s3-pro` and `transcribe-2-pro`. Both are told the game's own words (Mira, Theo, fuse, glyph, valve…) so they spell them right.
+
+#### A companion you can talk to
 
 How well it understands you depends on whether Claude is available:
 
-- **With Claude**, you can say anything: "uh, the sun one goes up, and so does the star, everything else down", "are you scared?", "which pipe was it again?". Claude answers in character and turns what you meant into one of the commands the companion already knows. The game's own rules then carry it out, so Claude can neither solve your half for you nor break a puzzle. Claude only sees what your sibling can see on their side.
+- **With Claude**, it is a real conversation. Ask it anything ("who was Rose?", "are you scared?", "which pipe was it again?", "what are you doing right now?"), and it answers in character, remembers what you both said, and helps when you are stuck. When you tell it what to do ("uh, the sun one goes up, and so does the star, everything else down") it acts on it, several things in a row if you ask. The game's own rules carry out what it does, so Claude can neither solve your half for you nor break a puzzle. Claude only sees what your sibling can see on their side.
 - **Without Claude**, the companion understands set phrases, the same ones the reply buttons write.
 
 There are two ways to turn Claude on:
 
-1. **On the Node server**, give it a Claude credential: `ant auth login` (a Claude Console sign-in), or set `ANTHROPIC_API_KEY`. The server prints whether the companion understands free speech, and everyone who plays on it gets it, with nothing to set up in the browser. The model is `claude-opus-5-5` at low effort, for quick replies. Set `HOLLOWMERE_MODEL` to use another one, or `HOLLOWMERE_AI=off` to turn it off.
+1. **On the Node server**, give it a Claude credential: `ant auth login` (a Claude Console sign-in), or set `ANTHROPIC_API_KEY`. The server prints whether the companion understands free speech, and everyone who plays on it gets it, with nothing to set up in the browser. The model is `claude-opus-5-5` at low effort, for quick replies. Set `HOLLOWMERE_MODEL` to use another one, `HOLLOWMERE_EFFORT` for another effort level, or `HOLLOWMERE_AI=off` to turn it off.
 2. **On a static host** such as GitHub Pages, paste your own Claude API key in Settings. It is kept only in that browser and sent only to Anthropic. Use a key from a workspace with a spending limit: anyone who uses that browser can use it.
 
-Only the words you say and what your sibling knows in that moment go to Claude, never audio. Speech-to-text itself is done by your browser; Chrome and Edge send audio to their own speech service to do it.
+What goes where: the words you say and what your sibling knows in that moment go to Claude. Your recorded speech goes to the voice service if one is set, or to your browser's speech service (Chrome and Edge use their own servers), or nowhere at all with in-page Whisper.
 
 ### Putting it online
 
@@ -71,6 +90,7 @@ Browsers only allow the microphone on `https://` or `localhost`. Without it, the
 | E or left click | Use (right click turns a dial or valve back) |
 | F | Torch |
 | V (hold) | Talk by voice |
+| M | Mute or unmute the open mic (companion) |
 | Enter | Radio: type, or use the reply buttons |
 | J / H | Journal / hint |
 | Q | Skip a line of dialogue |
@@ -120,6 +140,8 @@ Puzzle solutions are generated from a seed, so each game is different. Six casse
 | `public/js/render.js` | Renderer, quality presets, post-processing and adaptive resolution |
 | `public/js/textures.js`, `docs.js`, `props.js` | Procedural textures, in-game documents and furniture |
 | `public/js/audio.js`, `voice.js` | Procedural sound; push-to-talk voice over WebRTC |
+| `public/js/mic.js`, `whisper-worker.js`, `speech.js` | Open mic with speech detection, the three ways of hearing you, and the voices that answer |
+| `public/shared/voicecloud.js` | ElevenLabs and Fish Audio speech and transcription, for the server and the browser |
 
 `scripts/vendor.mjs` copies three.js and PeerJS from `node_modules` into `public/vendor`.
 
@@ -131,6 +153,8 @@ Puzzle solutions are generated from a seed, so each game is different. Six casse
 - Hands built from [MakeHuman](http://www.makehumancommunity.org)'s base mesh and skin weights, CC0 (`tools/build-hands.mjs` makes `public/assets/models/hands.json` from a MakeHuman checkout).
 - The radio and flashlight held in first person are modelled in Forma's pipe DSL (`tools/forma/props.forma`), exported to `public/assets/models/props.glb` with `npx forma-3d` (the engine is GPL-3; the model it produced is ours).
 - [Anthropic TypeScript SDK](https://github.com/anthropics/anthropic-sdk-typescript), Apache 2.0 licence, bundled for the browser in `public/vendor/anthropic/`.
+- In-page speech recognition: [Transformers.js](https://github.com/huggingface/transformers.js) (Apache 2.0) running OpenAI's [Whisper](https://github.com/openai/whisper) base.en model (MIT licence) in its [ONNX export](https://huggingface.co/onnx-community/whisper-base.en), loaded from jsDelivr and Hugging Face on first use.
+- Voices from the [ElevenLabs](https://elevenlabs.io) and [Fish Audio](https://fish.audio) libraries, when you bring a key.
 - Fonts under the SIL Open Font License, via [Fontsource](https://fontsource.org): IM Fell English (Igino Marini), Courier Prime (Alan Dague-Greene), and Source Sans 3 (Adobe).
 
 ## Tests
@@ -139,7 +163,7 @@ Puzzle solutions are generated from a seed, so each game is different. Six casse
 npm test
 ```
 
-This runs the unit tests for the game logic, the radio-sentence parser, and the companion's requests to Claude (against a stand-in client, so no key is needed).
+This runs the unit tests for the game logic, the radio-sentence parser, the companion's requests to Claude (including replies streamed a sentence at a time), and the ElevenLabs and Fish Audio requests. All of them use stand-ins, so no key is needed.
 
 Two browser playthroughs drive the real game in headless Chromium:
 
