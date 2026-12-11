@@ -700,7 +700,9 @@ export function hangingBulb(M, drop = 0.6) {
   const g = new THREE.Group();
   cyl(g, 0.004, 0.004, drop, M.black, 0, -drop / 2, 0, 4);
   cyl(g, 0.025, 0.02, 0.05, M.bakelite, 0, -drop - 0.02, 0, 12);
-  const shade = mesh(new THREE.ConeGeometry(0.16, 0.12, 24, 1, true), M.enamel, 0, -drop - 0.06, 0);
+  // The bulb sits inside the shade, closer than a shadow map can resolve: as a shadow caster
+  // the shade threw a star of light and dark across the ceiling along the shadow cube's seams.
+  const shade = mesh(new THREE.ConeGeometry(0.16, 0.12, 24, 1, true), M.enamel, 0, -drop - 0.06, 0, { cast: false });
   g.add(shade);
   const b = sphere(g, 0.035, M.bulb, 0, -drop - 0.1, 0, 12);
   b.castShadow = false;

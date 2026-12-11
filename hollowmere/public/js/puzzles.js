@@ -321,7 +321,9 @@ export class Puzzles {
     const door = new THREE.Group();
     door.position.set(-0.65, 0, 0.04);
     P.box(door, 0.04, 1.0, 1.25, M.boilerIron, 0, 0, 0.62, 0.01);
-    door.rotation.y = -0.42; // swung open towards the room, about 115 degrees
+    // Swung right back against the wall: standing out into the room it was a big black slab
+    // in the dark, and one you could walk through.
+    door.rotation.y = -1.32;
     g.add(door);
     this.fuseLevers = [];
     this.fuseLabels = [];

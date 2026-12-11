@@ -328,12 +328,14 @@ export class World {
     const geo = uvPlane(w, d, tile);
     geo.rotateX(Math.PI / 2);
     const m = P.mesh(geo, mat, (x0 + x1) / 2, y, (z0 + z1) / 2);
-    m.castShadow = true;
+    // The ceiling itself casts no shadow: a lamp hanging under it sees it edge-on, and it
+    // shadowed itself in blotchy crosses along the shadow cube's seams.
+    m.castShadow = false;
     m.receiveShadow = true;
     this.zones[zone].add(m);
-    // A thin plane is too close to what hangs under it (crown mouldings, tall shelves): within
-    // the moon's shadow bias, moonlight leaks through it as bright slivers. A shadow-only slab
-    // above it gives the ceiling some thickness for the light without changing what you see.
+    // Light from above still has to be stopped, and a thin plane is too close to what hangs
+    // under it (crown mouldings, tall shelves): within the moon's shadow bias, moonlight leaks
+    // through as bright slivers. A shadow-only slab above it does both, unseen.
     if (!this.shadowSlabMat) this.shadowSlabMat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, side: THREE.DoubleSide });
     const slab = new THREE.Mesh(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2), this.shadowSlabMat);
     slab.position.set((x0 + x1) / 2, y + 0.3, (z0 + z1) / 2);
@@ -1406,15 +1408,20 @@ export class World {
     // The house's exterior shell: dark stone walls and roofs so windows show a building, not void.
     const shellMat = new THREE.MeshStandardMaterial({ color: 0x3a3632, roughness: 1, map: this.lib.brick.map });
     const roofMat = new THREE.MeshStandardMaterial({ color: 0x1a1d22, roughness: 0.6, metalness: 0.2 });
+    // [x0, x1, z0, z1, height, roof west edge, roof east edge]. A roof never reaches over a
+    // taller neighbour: the study's would poke through the library wall, the library's into
+    // the conservatory, and both showed indoors as a bright moonlit sliver under the ceiling.
     const shells = [
-      [-24.8, -15.8, -5.4, 5.4, 3.8], // study
-      [-16.2, -1.8, -7.4, 7.4, 4.8], // library
+      [-24.8, -16.1, -5.4, 5.4, 3.8, -25.6, -16.1], // study
+      [-16.2, -1.7, -7.4, 7.4, 4.8, -17.2, -1.7], // library
     ];
-    for (const [x0, x1, z0, z1, h] of shells) {
-      const roof = new THREE.Mesh(new THREE.ConeGeometry(1, 1, 4, 1), roofMat);
-      roof.rotation.y = Math.PI / 4;
-      roof.scale.set(((x1 - x0) / 2) * 1.5, 3.2, ((z1 - z0) / 2) * 1.5);
-      roof.position.set((x0 + x1) / 2, h + 1.6 + 0.05, (z0 + z1) / 2);
+    for (const [x0, x1, z0, z1, h, rx0, rx1] of shells) {
+      // A 4-sided cone turned 45 degrees in its geometry has a square base of half-side 0.707,
+      // which then scales to the roof's footprint. (Turning the mesh instead of the geometry
+      // skews the scaled base into a rhombus that reached well past the walls.)
+      const roof = new THREE.Mesh(new THREE.ConeGeometry(1, 1, 4, 1).rotateY(Math.PI / 4), roofMat);
+      roof.scale.set((rx1 - rx0) / 2 / Math.SQRT1_2, 3.2, ((z1 - z0) / 2 + 0.6) / Math.SQRT1_2);
+      roof.position.set((rx0 + rx1) / 2, h + 1.6 + 0.05, (z0 + z1) / 2);
       roof.castShadow = true;
       this.zones.outside.add(roof);
       const slab = new THREE.Mesh(uvBox(x1 - x0, 0.4, z1 - z0, 2), shellMat);
