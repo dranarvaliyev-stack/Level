@@ -575,7 +575,7 @@ function rug(seed = 41, palette = ['#5c1a1b', '#c9a45c', '#1f2f4a', '#e8dcc0', '
   return { color, height, rough: null, normalStrength: 1 };
 }
 
-function metal(base = '#b87333', seed = 51, scratches = true) {
+function metal(base = '#b87333', seed = 51, scratches = true, roughBase = 0.25) {
   const S = RES / 2;
   const color = canvas(S);
   const rough = canvas(S);
@@ -592,7 +592,7 @@ function metal(base = '#b87333', seed = 51, scratches = true) {
   });
   pixelPass(rough, (x, y, d, i) => {
     const n = fbm(x / S, y / S, { freq: 8, oct: 4, seed: seed + 6 });
-    let r = 0.25 + n * 0.35;
+    let r = roughBase + n * 0.35;
     if (scratches) {
       const s = fbmXY(x / S, y / S, 64, 2, 2, seed + 9);
       if (s > 0.72) r -= 0.12;
@@ -695,7 +695,9 @@ export async function buildTextureLibrary(progress = () => {}) {
     ['rug', () => set(rug(41), [1, 1])],
     ['rug2', () => set(rug(43, ['#1f3a3a', '#c9a45c', '#4a1f1f', '#e3d6b8', '#122424']), [1, 1])],
     ['copper', () => set(metal('#b0683a', 51), [1, 1])],
-    ['brass', () => set(metal('#b8954a', 53, false), [1, 1])],
+    // Old, handled brass is satin, not mirror: polished, a flat brass top caught the moon and
+    // bloomed into a glowing square.
+    ['brass', () => set(metal('#b8954a', 53, false, 0.5), [1, 1])],
     ['iron', () => set(metal('#4a4642', 55), [1, 1])],
     ['concrete', () => set(concrete(61), [1, 1])],
     ['leather', () => set(leather('#5b2418', 71), [1, 1])],

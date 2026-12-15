@@ -677,15 +677,30 @@ function lobbyCamera(dt) {
     game.hello[c] = Math.max(0, game.hello[c] - dt);
     game.rigs[c].update(dt, { speed: 0, talking: game.hello[c] > 0, torch: false, pitch: game.hello[c] > 0 ? 0.05 : -0.05 });
   }
-  // Labels sit under each sibling's feet.
+  // Labels sit under each sibling's feet. On a narrow screen the two stand close together, so
+  // the labels narrow and, if they still would, move apart rather than print over each other.
   const v = new THREE.Vector3();
+  const at = {};
   for (const c of ['mira', 'theo']) {
     v.copy(game.rigs[c].root.position);
     v.y -= 0.02;
     v.project(camera);
+    at[c] = { x: ((v.x + 1) / 2) * innerWidth, y: ((1 - v.y) / 2) * innerHeight };
+  }
+  const gap = Math.abs(at.theo.x - at.mira.x);
+  const w = Math.max(140, Math.min(230, gap - 16));
+  if (gap < w + 16) {
+    const mid = (at.mira.x + at.theo.x) / 2;
+    const s = Math.sign(at.theo.x - at.mira.x) || 1;
+    at.mira.x = mid - (s * (w + 16)) / 2;
+    at.theo.x = mid + (s * (w + 16)) / 2;
+  }
+  for (const c of ['mira', 'theo']) {
     const el = document.querySelector(`.pick[data-character="${c}"]`);
-    el.style.left = `${((v.x + 1) / 2) * innerWidth}px`;
-    el.style.top = `${Math.min(innerHeight - 230, ((1 - v.y) / 2) * innerHeight)}px`;
+    const x = Math.max(w / 2 + 8, Math.min(innerWidth - w / 2 - 8, at[c].x));
+    el.style.left = `${x}px`;
+    el.style.width = `${w}px`;
+    el.style.top = `${Math.max(innerHeight < 500 ? 70 : 120, Math.min(innerHeight - (innerHeight < 500 ? 170 : 230), at[c].y))}px`;
   }
 }
 

@@ -188,7 +188,9 @@ export class Player {
     // Close to a wall or a panel the beam would burn the hotspot to white; ease it down with distance.
     if ((this.torchFrame = (this.torchFrame || 0) + 1) % 3 === 0 && this.torchLevel > 0.01) this.torchNear = this.lookDistance(4);
     const near = this.torchNear ?? 4;
-    const nearK = Math.min(1, Math.max(0.3, (near - 0.4) / 2.6));
+    // Light falls off with the square of distance, so dim by the same rule: the lit spot then
+    // looks about as bright at arm's length as across the room.
+    const nearK = Math.min(1, Math.max(0.12, (near / 2.2) ** 2));
     this.torchDim = (this.torchDim ?? 1) + (nearK - (this.torchDim ?? 1)) * Math.min(1, dt * 8);
     this.torch.intensity = 15 * this.torchLevel * this.torchDim * (0.97 + Math.random() * 0.03);
     // A dark torch casts nothing: skip its shadow pass (a few hundred draws) until it is lit again.

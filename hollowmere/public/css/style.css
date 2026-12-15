@@ -190,13 +190,13 @@ input:focus, select:focus { outline: none; border-color: var(--dim); }
 .prompt.info { color: var(--dim); font-weight: 400; }
 
 /* The radio: a small handset readout in the corner. */
-.radio { position: absolute; left: 1.5rem; bottom: 1.4rem; width: 330px; }
+#radio { position: absolute; left: 1.5rem; bottom: 1.4rem; width: 330px; }
 .radio-head { display: flex; align-items: center; gap: 0.5rem; font: 400 0.8rem var(--type); color: var(--dim); text-shadow: 0 1px 4px #000; }
 .radio-led { width: 8px; height: 8px; border-radius: 50%; background: #2c3a2e; box-shadow: inset 0 0 2px #000; transition: background 0.08s, box-shadow 0.08s; }
 .radio-led.rx { background: #7dff98; box-shadow: 0 0 8px #7dff98; }
 .radio-led.tx { background: #ff5a3a; box-shadow: 0 0 8px #ff5a3a; }
 .radio-partner { margin-left: auto; color: var(--faint); }
-.radio-log { list-style: none; margin: 0.45rem 0 0; padding: 0; max-height: 200px; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; }
+.radio-log { list-style: none; margin: 0.45rem 0 0; padding: 0; max-height: 200px; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; -webkit-mask-image: linear-gradient(transparent, #000 1.4rem); mask-image: linear-gradient(transparent, #000 1.4rem); }
 .radio-log li { font: 400 0.95rem/1.4 var(--sans); background: rgba(8, 9, 11, 0.62); padding: 0.32rem 0.6rem; margin-top: 0.25rem; border-left: 3px solid var(--dim); animation: slidein 0.2s ease; transition: opacity 1s; }
 .radio-log li.mira { border-color: var(--mira); }
 .radio-log li.theo { border-color: var(--theo); }
@@ -212,7 +212,12 @@ input:focus, select:focus { outline: none; border-color: var(--dim); }
 .radio-close { margin: 0.45rem 0 0; color: var(--faint); font: 400 0.78rem var(--type); }
 
 /* reply buttons inside the radio */
-.radio-pad { display: flex; flex-direction: column; gap: 0.7rem; max-height: 52vh; overflow-y: auto; }
+.radio-pad { display: flex; flex-direction: column; gap: 0.7rem; max-height: min(52vh, calc(100vh - 15rem)); overflow-y: auto; }
+/* With the radio up, the reply panel has the corner to itself: the log above it and the
+   objective behind it showed through and read as one jumble. */
+.radio:has(.radio-open:not(.hidden)) .radio-log,
+.radio:has(.radio-open:not(.hidden)) .radio-help { display: none; }
+.hud:has(.radio-open:not(.hidden)) .objective { opacity: 0.12; }
 .pad-sec { display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: center; }
 .pad-title { width: 100%; margin: 0 0 0.15rem; font: 400 0.8rem/1.35 var(--type); color: var(--dim); }
 .chip { border: 1px solid var(--rule); background: rgba(236, 230, 218, 0.05); padding: 0.38rem 0.65rem; border-radius: 2px; cursor: pointer; font: 400 0.9rem var(--sans); }
@@ -278,6 +283,50 @@ input:focus, select:focus { outline: none; border-color: var(--dim); }
   .pick { width: 44vw; }
   .how-grid, .panel .grid { grid-template-columns: 1fr; }
   .panel .grid label.check, .panel .grid label.wide { grid-column: auto; }
-  .radio { width: calc(100vw - 3.2rem); }
+  #radio { width: calc(100vw - 3.2rem); }
+}
+/* Small or short screens (a phone on its side, a small laptop window): tighter menus, and a HUD
+   whose corners and subtitles do not run into each other. */
+@media (max-width: 1100px) {
+  .subtitle { left: auto; right: 1.2rem; transform: none; max-width: calc(100vw - 330px - 4rem); }
+  .mic-line { left: auto; right: 1.2rem; transform: none; max-width: calc(100vw - 330px - 4rem); }
+}
+@media (max-height: 560px) {
+  .menu-col { padding-block: 1.2rem; }
+  .title.big { font-size: clamp(2.4rem, 7vw, 3.4rem); }
+  .menu-col .sub { margin-top: 0.4rem; font-size: 0.85rem; }
+  .menu-list { margin-top: 1rem; }
+  .menu-list > button { padding: 0.5rem 0 0.45rem; }
+  .menu-list > button span { font-size: 1.25rem; }
+  .menu-list > button em { font-size: 0.74rem; margin-top: 0.15rem; }
+  .menu-list > button::before { top: 0.5rem; }
+  .menu-minor { padding-top: 0.6rem; }
+  .name-field { margin-top: 0.8rem; }
+  .credit { display: none; }
+  .panel { padding: 1.1rem 1.3rem; max-height: 94vh; }
+  .panel h2 { font-size: 1.6rem; margin-bottom: 0.7rem; }
+  .lobby-top { padding: 0.8rem 2.6vw; }
+  .lobby-top h2 { font-size: 1.6rem; }
+  .lobby-top p { margin-top: 0.3rem; font-size: 0.8rem; }
+  .code-tag strong { font-size: 1.6rem; margin-bottom: 0.3rem; }
+  .pick .pick-name { font-size: 1.6rem; }
+  .pick .role { font-size: 0.82rem; margin-top: 0.3rem; }
+  .pick .where { font-size: 0.72rem; }
+  .lobby-foot { padding: 0.7rem 2.6vw; }
+  .lobby-foot p { font-size: 0.82rem; }
+  .objective { top: 0.8rem; left: 1rem; max-width: 300px; }
+  .objective .chap { font-size: 0.7rem; margin-bottom: 0.25rem; }
+  .objective .obj-title { font-size: 1.15rem; }
+  .objective .obj-text { font-size: 0.8rem; line-height: 1.35; }
+  #radio { left: 1rem; bottom: 0.8rem; width: 290px; } /* not .radio: radio subtitles carry that class too */
+  .radio-log { max-height: 96px; }
+  .radio-log li { font-size: 0.8rem; padding: 0.2rem 0.5rem; }
+  .radio-help { display: none; }
+  .radio-pad { max-height: calc(100vh - 9rem); }
+  .subtitle { bottom: 0.8rem; max-width: calc(100vw - 290px - 3rem); padding: 0.4rem 0.8rem; }
+  .subtitle .text { font-size: calc(1.02rem * var(--subsize)); }
+  .mic-line { bottom: 4.6rem; max-width: calc(100vw - 290px - 3rem); }
+  .toast { top: 0.8rem; right: 1rem; max-width: 300px; font-size: 0.85rem; }
+  .chapter-card h2 { font-size: clamp(2rem, 6vw, 3rem); }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

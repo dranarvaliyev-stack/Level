@@ -89,7 +89,7 @@ export function makeMaterials(lib) {
   M.rug = s(lib.rug, flat);
   M.rug2 = s(lib.rug2, flat);
   M.copper = std({ map: lib.copper.map, roughnessMap: lib.copper.roughnessMap, metalness: 1, roughness: 1 });
-  M.brass = std({ map: lib.brass.map, roughnessMap: lib.brass.roughnessMap, metalness: 1, roughness: 0.9 });
+  M.brass = std({ map: lib.brass.map, roughnessMap: lib.brass.roughnessMap, metalness: 1, roughness: 1 });
   M.iron = std({ map: lib.iron.map, roughnessMap: lib.iron.roughnessMap, metalness: 0.85, roughness: 1 });
   M.boilerIron = std({ map: lib.iron.map, roughnessMap: lib.iron.roughnessMap, metalness: 0.7, roughness: 1, color: 0x6a5a4e });
   M.gilt = std({ color: 0xb38a3e, metalness: 1, roughness: 0.35 });
@@ -845,7 +845,9 @@ export class World {
     this.fireLibrary = fire;
     const emb = this.embers(0.6, 0.25);
     this.add('mira', emb, -9, 0.15, r.z0 + 0.25);
-    this.fireLight = new THREE.Vector3(-9, 0.8, r.z0 + 0.9);
+    // At the mouth of the firebox: further out, it sat right in front of the white marble
+    // jambs and burned them out to flat white.
+    this.fireLight = new THREE.Vector3(-9, 0.75, r.z0 + 0.62);
     this.anchors.fireAudio = new THREE.Vector3(-9, 0.6, r.z0 + 0.4);
     this.add('mira', P.rugMesh(M.rug2, 4.2, 3), -9, 0, -3.8);
     this.add('mira', P.armchair(M, M.leather), -10.4, 0, -4.1, Math.PI - 0.5);
@@ -1658,7 +1660,7 @@ export class World {
     this.pointLight('mira', 0xffb46a, 3, 5, -16.62, 1.8, 1.85, { flicker: 0.2 }); // sconce by the door
     this.pointLight('mira', 0xffd29a, 5, 7, this.studyLampPos.x, this.studyLampPos.y - 0.1, this.studyLampPos.z + 0.1, { powered: true, shadow: ps >= 1, mapSize: pm });
     this.pointLight('mira', 0xffcf96, 7, 10, this.studyChandelier.x, this.studyChandelier.y - 0.3, this.studyChandelier.z, { powered: true });
-    this.pointLight('mira', 0xff7a30, 12, 11, this.fireLight.x, this.fireLight.y, this.fireLight.z, { flicker: 0.3, shadow: ps >= 1, mapSize: pm });
+    this.pointLight('mira', 0xff7a30, 13, 11, this.fireLight.x, this.fireLight.y, this.fireLight.z, { flicker: 0.3, shadow: ps >= 1, mapSize: pm });
     this.pointLight('mira', 0xffcf96, 9, 14, this.libChandelier.x, this.libChandelier.y - 0.35, this.libChandelier.z, { powered: true, shadow: ps >= 2, mapSize: pm });
     for (const p of this.libLamps) this.pointLight('mira', 0xffc080, 3.5, 6, p.x, p.y, p.z, { powered: true });
     this.pointLight('mira', 0xffd29a, 2.5, 4, this.libTableLamp.x, this.libTableLamp.y, this.libTableLamp.z, { powered: true });
@@ -1735,6 +1737,9 @@ export class World {
     this.M.shade.emissiveIntensity = 0.6 * p;
     this.M.greenGlass.emissiveIntensity = 1.2 * p;
     this.M.dial.emissiveIntensity = 0.8 * p;
+    // Metal reflects a lamp-lit room. In the dark, before the power is back, that made brass
+    // glow like a lamp of its own, so the reflection follows the house lights.
+    if (this.scene) this.scene.environmentIntensity = 0.16 + 0.39 * p;
 
     for (const f of this.flickers) {
       const n = Math.sin(t * 9.1 + f.seed) * 0.5 + Math.sin(t * 23.7 + f.seed * 2) * 0.3 + Math.sin(t * 3.3 + f.seed) * 0.2;

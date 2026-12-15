@@ -576,10 +576,19 @@ export function sheetCovered(M, w = 1.2, h = 1, d = 0.8) {
       const fold = (Math.sin(a * 11 + Math.sin(a * 3) * 2.2) * 0.5 + Math.sin(a * 23 + 1.3) * 0.2) * 0.05 * u * u;
       const rr = r * k + fold;
       // Something under the sheet: soft lumps on the top, a hem that lifts here and there.
-      const lump = t < 0.5 ? (Math.sin(a * 2 + 0.7) * Math.cos(t * 9) * 0.035 + Math.sin(a * 5 + t * 6) * 0.012) * (1 - t) : 0;
+      // The lumps fade out at the very centre, where every ring vertex meets at one point:
+      // with heights that differed by angle there, the top pinched into a little whorl.
+      const centre = Math.min(1, t / 0.14);
+      const lump = t < 0.5 ? (Math.sin(a * 2 + 0.7) * Math.cos(t * 9) * 0.035 + Math.sin(a * 5 + t * 6) * 0.012) * (1 - t) * centre * centre : 0;
       const hem = i === RINGS ? 0.012 + 0.02 * Math.max(0, Math.sin(a * 3 + 1.1)) : 0;
-      pos.push(Math.cos(a) * rr, Math.max(0, y + lump) + hem, Math.sin(a) * rr);
-      uv.push((j / SEG) * 6, t * 3);
+      const px = Math.cos(a) * rr;
+      const pz = Math.sin(a) * rr;
+      const py = Math.max(0, y + lump) + hem;
+      pos.push(px, py, pz);
+      // Linen weave in metres: laid flat across the top (a polar wrap there converged to a
+      // point), and running round and down the skirt.
+      if (t <= 0.35) uv.push(px * (w / 2) * 1.6, pz * (d / 2) * 1.6);
+      else uv.push((j / SEG) * (w + d) * 2 * 1.6, (0.9 + (1 - py)) * h * 1.6);
     }
   }
   for (let i = 0; i < RINGS; i++) {
