@@ -2,388 +2,269 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Level · The 3D fitting room</title>
-  <meta name="description" content="Try clothes on in a live 3D mirror. Level fits polos, rugby shirts, shirting, knitwear, outerwear, eyewear and hats to your body as you move and turn, entirely on your device.">
-  <meta name="theme-color" content="#f4f0e7">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Level · The mirror that dresses you</title>
+  <meta name="description" content="Turn on your camera and wear the clothes. Every Level garment is sewn from a real pattern, draped with a cloth simulation, and fitted to your body as you move and turn.">
+  <meta name="theme-color" content="#cfd8dc">
   <link rel="icon" href="assets/mark.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..125,400..800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/styles.css">
 </head>
 <body>
-  <a class="skip" href="#studio">Skip to the fitting room</a>
-
-  <div class="announce" role="note">
-    <div class="announce-track">
-      <span>Live 3D try-on</span><i aria-hidden="true">✦</i>
-      <span>Turn and see every side</span><i aria-hidden="true">✦</i>
-      <span>New: rugby shirts, gingham and chambray</span><i aria-hidden="true">✦</i>
-      <span>Video never leaves your device</span><i aria-hidden="true">✦</i>
-      <span aria-hidden="true">Live 3D try-on</span><i aria-hidden="true">✦</i>
-      <span aria-hidden="true">Turn and see every side</span><i aria-hidden="true">✦</i>
-      <span aria-hidden="true">New: rugby shirts, gingham and chambray</span><i aria-hidden="true">✦</i>
-      <span aria-hidden="true">Video never leaves your device</span><i aria-hidden="true">✦</i>
-    </div>
-  </div>
-
-  <header class="site-header">
-    <div class="wrap header-row">
-      <nav class="nav nav-left" aria-label="Sections">
-        <a href="#collection">Shop</a>
-        <a href="#studio">Fitting room</a>
-        <a href="#how">How it works</a>
-      </nav>
-      <a class="brand" href="#top" aria-label="Level home">
-        <svg class="brand-mark" viewBox="0 0 40 24" aria-hidden="true">
-          <rect x="1.5" y="4.5" width="37" height="15" rx="7.5" fill="none" stroke="currentColor" stroke-width="2.2"/>
-          <circle cx="20" cy="12" r="3.4" fill="var(--accent)"/>
-        </svg>
-        <span>LEVEL</span>
-      </a>
-      <div class="header-right">
-        <p class="header-note">
-          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 7V5a3.5 3.5 0 0 1 7 0v2M3.5 7h9v6.5h-9z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>
-          Runs on your device
-        </p>
-        <a class="btn btn-ink btn-sm" href="#studio">Try on</a>
-      </div>
-    </div>
-  </header>
+  <a class="skip" href="#collection">Skip to the clothes</a>
 
   <main id="top">
-    <!-- ============================================================ studio -->
-    <section class="studio wrap" id="studio" aria-labelledby="studio-title">
-      <h2 class="visually-hidden" id="studio-title">Fitting room</h2>
+    <!-- ============================================================ mirror -->
+    <section class="mirror" id="studio" data-mode="idle" aria-label="Mirror">
+      <header class="bar">
+        <a class="wordmark" href="#top" aria-label="Level home">Level</a>
+        <nav aria-label="Sections">
+          <a href="#collection">Clothes</a>
+          <a href="#made">How it’s made</a>
+          <a href="#questions">Questions</a>
+        </nav>
+      </header>
 
-      <div class="mirror">
-        <p class="mobile-title" aria-hidden="true">See it on. <em>From every side.</em></p>
-        <div class="stage" id="stage" data-mode="idle">
-          <canvas id="mirror-canvas" aria-label="Fitting room mirror" role="img"></canvas>
+      <div class="stage" id="stage" data-mode="idle">
+        <canvas id="mirror-canvas" aria-label="A mannequin wearing your chosen clothes. With the camera on, this is your mirror." role="img"></canvas>
+      </div>
 
-          <div class="stage-top">
-            <span class="pill pill-live"><span class="pulse" aria-hidden="true"></span>Live mirror <b>3D</b></span>
-            <span class="pill pill-soft" id="stage-hint">Drag to turn</span>
-          </div>
+      <p class="status" id="mirror-status" role="status" data-tone="idle">Your camera is off.</p>
 
-          <div class="stage-idle" id="stage-idle">
-            <p class="kicker">The 3D fitting room</p>
-            <h1 class="stage-headline">See it on.<br><em>From every side.</em></h1>
-            <p class="stage-sub">Wearing: <span id="stage-name"></span></p>
-            <div class="stage-actions">
-              <button class="btn btn-accent btn-lg" id="camera-on" type="button">
-                <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="5" width="11" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M13 9l5-3v8l-5-3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
-                <span>Try it on<span class="hide-sm"> with your camera</span></span>
-              </button>
-              <div class="turn-controls" role="group" aria-label="Turn the mannequin">
-                <button class="btn btn-round" id="turn-left" type="button" aria-label="Turn left">
-                  <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12 5l-5 5 5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                </button>
-                <button class="btn btn-round" id="turn-right" type="button" aria-label="Turn right">
-                  <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8 5l5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                </button>
-              </div>
-            </div>
-          </div>
+      <div class="intro" id="stage-idle">
+        <h1>Put it on.<br>Turn around.</h1>
+        <p>Real sewn patterns, draped as cloth and fitted to your body through your camera. Nothing you film leaves this device.</p>
+      </div>
 
-          <div class="stage-live" id="stage-live" hidden>
-            <button class="btn btn-glass" id="capture" type="button">
-              <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="10" cy="10" r="3.2" fill="currentColor"/></svg>
-              <span>Capture</span>
-            </button>
-            <button class="btn btn-accent" id="scan-start" type="button">
-              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 10a7 7 0 0 1 12-5l2 2M17 10a7 7 0 0 1-12 5l-2-2M17 3v4h-4M3 17v-4h4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
-              360° scan
-            </button>
-            <button class="btn btn-glass" id="camera-off" type="button">Stop camera</button>
-          </div>
-
-          <div class="scan-overlay" id="scan-overlay" hidden>
-            <div class="scan-card" id="scan-intro">
-              <p class="kicker">360° tracking scan · about 90 seconds</p>
-              <p class="scan-title">Stand two to three metres back, with your whole body from head to knees in view.</p>
-              <p class="scan-hint">Turn your sound on: a voice tells you each move, and beeps count you in. You’ll turn all the way round, then hold three arm poses. Tight or plain clothes give the cleanest outline.</p>
-              <label class="check"><input type="checkbox" id="scan-photos" checked> Include pictures of me in the report, so the fit can be checked by eye</label>
-              <div class="scan-actions">
-                <button class="btn btn-accent" id="scan-go" type="button">Start the scan</button>
-                <button class="btn btn-glass" id="scan-cancel" type="button">Cancel</button>
-              </div>
-            </div>
-            <div class="scan-live" id="scan-live" hidden>
-              <p class="kicker" id="scan-progress"></p>
-              <p class="scan-big" id="scan-title"></p>
-              <p class="scan-hint" id="scan-hint"></p>
-              <p class="scan-count" id="scan-count"></p>
-              <button class="btn btn-glass scan-stop" id="scan-stop" type="button">Stop scan</button>
-            </div>
-            <div class="scan-card" id="scan-done" hidden>
-              <p class="kicker">Scan complete</p>
-              <p class="scan-title">Two files were saved to your downloads: a report and a picture sheet.</p>
-              <p class="scan-hint" id="scan-summary"></p>
-              <div class="scan-actions">
-                <a class="btn btn-accent" id="scan-dl-sheet" download>Save picture sheet</a>
-                <a class="btn btn-light" id="scan-dl-json" download>Save report</a>
-                <button class="btn btn-glass" id="scan-close" type="button">Close</button>
-              </div>
-            </div>
+      <div class="wearing" aria-live="polite">
+        <div class="wearing-head">
+          <h2 id="piece-name"></h2>
+          <p><span id="piece-price"></span> <span id="piece-color"></span></p>
+        </div>
+        <div class="swatches" id="swatches" role="radiogroup" aria-label="Colour"></div>
+        <div class="sizes-wrap" id="size-option">
+          <div class="sizes" id="sizes" role="radiogroup" aria-label="Size"></div>
+          <p id="size-note"></p>
+        </div>
+        <div class="wearing-cta" id="cta-idle">
+          <button class="btn btn-tape btn-lg" id="camera-on" type="button">Turn on the mirror</button>
+          <div class="turn" role="group" aria-label="Turn the mannequin">
+            <button class="icon-btn" id="turn-left" type="button" aria-label="Turn left"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12 5l-5 5 5 5"/></svg></button>
+            <button class="icon-btn" id="turn-right" type="button" aria-label="Turn right"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8 5l5 5-5 5"/></svg></button>
           </div>
         </div>
-
-        <p class="mirror-status" id="mirror-status" role="status" data-tone="idle">Your camera is off.</p>
-
-        <div class="tools">
-          <div class="tabs" role="tablist" aria-label="Mirror tools">
-            <button class="tab" role="tab" id="tab-layers" aria-controls="panel-layers" aria-selected="true" type="button">Layers</button>
-            <button class="tab" role="tab" id="tab-size" aria-controls="panel-size" aria-selected="false" type="button">Size &amp; measure</button>
-            <button class="tab" role="tab" id="tab-fit" aria-controls="panel-fit" aria-selected="false" type="button">Fit</button>
-            <button class="tab" role="tab" id="tab-photo" aria-controls="panel-photo" aria-selected="false" type="button">Your photo</button>
-            <button class="tab" role="tab" id="tab-tracking" aria-controls="panel-tracking" aria-selected="false" type="button">Tracking</button>
-          </div>
-
-          <div class="panel" role="tabpanel" id="panel-layers" aria-labelledby="tab-layers">
-            <fieldset class="layers">
-              <legend class="visually-hidden">In your mirror</legend>
-              <div class="layer-list" id="layer-list"></div>
-            </fieldset>
-          </div>
-
-          <div class="panel" role="tabpanel" id="panel-size" aria-labelledby="tab-size" hidden>
-            <div class="measure" id="measure-panel">
-              <div class="measure-row">
-                <button class="btn btn-light" id="measure-btn" type="button">Measure me</button>
-                <p class="measure-status" id="measure-status" role="status">Turn on the camera, face it with your shoulders and hips in view, then press Measure me.</p>
-              </div>
-              <dl class="measure-grid" id="measure-grid">
-                <div><dt>Shoulders</dt><dd id="m-shoulders">—</dd></div>
-                <div><dt>Chest (est.)</dt><dd id="m-chest">—</dd></div>
-                <div><dt>Sleeve</dt><dd id="m-sleeve">—</dd></div>
-                <div><dt>Torso</dt><dd id="m-torso">—</dd></div>
-                <div><dt>Height (est.)</dt><dd id="m-height">—</dd></div>
-                <div class="measure-size"><dt>Your size</dt><dd id="m-size">—</dd></div>
-              </dl>
-              <div class="measure-inputs">
-                <label>Chest, cm <input type="number" id="in-chest" inputmode="decimal" min="60" max="160" step="0.5" placeholder="e.g. 98"></label>
-                <label>Height, cm <input type="number" id="in-height" inputmode="decimal" min="120" max="220" step="0.5" placeholder="e.g. 178"></label>
-                <label>Fit <select id="in-fit"><option value="slim">Slim</option><option value="regular" selected>Regular</option><option value="relaxed">Relaxed</option></select></label>
-              </div>
-              <p class="panel-note">Camera measurements are estimates. Numbers from a tape measure or a 3D body scan override them.</p>
-            </div>
-          </div>
-
-          <div class="panel" role="tabpanel" id="panel-fit" aria-labelledby="tab-fit" hidden>
-            <div class="fit-grid">
-              <label>Width <input type="range" id="fit-width" min="0.8" max="1.3" step="0.01" value="1"></label>
-              <label>Length <input type="range" id="fit-length" min="0.8" max="1.3" step="0.01" value="1"></label>
-              <label>Height <input type="range" id="fit-lift" min="-0.3" max="0.3" step="0.01" value="0"></label>
-              <button class="btn btn-glass" id="fit-reset" type="button">Reset</button>
-            </div>
-          </div>
-
-          <div class="panel" role="tabpanel" id="panel-photo" aria-labelledby="tab-photo" hidden>
-            <div class="upload">
-              <p class="upload-text">Use a front-on photo of a top on a plain background, such as a product shot you saved. It is fitted to the 3D cut you choose and never leaves your device.</p>
-              <div class="upload-actions">
-                <label class="upload-cut">Cut
-                  <select id="upload-cut">
-                    <option value="polo">Polo</option>
-                    <option value="rugby">Rugby shirt</option>
-                    <option value="tee">T-shirt</option>
-                    <option value="long">Long-sleeve tee</option>
-                    <option value="shirt">Button shirt</option>
-                    <option value="sweater">Sweater</option>
-                    <option value="jacket">Jacket</option>
-                  </select>
-                </label>
-                <label class="btn btn-light upload-btn">
-                  <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 13V3M6 7l4-4 4 4M3 13v4h14v-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                  Choose photo
-                  <input type="file" id="upload-file" accept="image/*" class="visually-hidden">
-                </label>
-              </div>
-              <p class="upload-status" id="upload-status" role="status"></p>
-            </div>
-          </div>
-
-          <div class="panel" role="tabpanel" id="panel-tracking" aria-labelledby="tab-tracking" hidden>
-            <div class="fit-grid tracking-grid">
-              <label>Accuracy
-                <select id="set-model">
-                  <option value="lite">Fastest</option>
-                  <option value="full" selected>Balanced</option>
-                  <option value="heavy">Most accurate (strong GPU)</option>
-                </select>
-              </label>
-              <label class="check"><input type="checkbox" id="set-outline" checked> Keep the garment inside my outline</label>
-              <label class="check"><input type="checkbox" id="set-light" checked> Match my room’s lighting</label>
-              <label class="check"><input type="checkbox" id="set-predict" checked> Predict motion to cut lag</label>
-            </div>
-          </div>
+        <div class="wearing-cta" id="stage-live" hidden>
+          <button class="btn btn-tape" id="capture" type="button"><span>Take a photo</span></button>
+          <button class="btn btn-solid" id="scan-start" type="button">360° scan</button>
+          <button class="btn btn-solid" id="camera-off" type="button">Stop</button>
         </div>
       </div>
 
-      <!-- Product panel -->
-      <aside class="piece" aria-live="polite" aria-labelledby="piece-name">
-        <p class="piece-line" id="piece-line"></p>
-        <h2 class="piece-name" id="piece-name"></h2>
-        <div class="piece-price-row">
-          <span class="piece-price" id="piece-price"></span>
-          <span class="piece-tag" id="piece-tag" hidden></span>
+      <!-- Fitting tools -->
+      <div class="tools" id="tools">
+        <div class="tool-list" role="group" aria-label="Fitting tools">
+          <button class="tool" type="button" aria-expanded="false" aria-controls="panel-layers">Layers</button>
+          <button class="tool" type="button" aria-expanded="false" aria-controls="panel-size">Measure me</button>
+          <button class="tool" type="button" aria-expanded="false" aria-controls="panel-fit">Adjust fit</button>
+          <button class="tool" type="button" aria-expanded="false" aria-controls="panel-photo">Use my photo</button>
+          <button class="tool" type="button" aria-expanded="false" aria-controls="panel-tracking">Tracking</button>
         </div>
 
-        <div class="gallery" id="gallery">
-          <div class="gallery-main"><img id="gallery-main" alt=""><canvas id="piece-canvas" aria-hidden="true"></canvas></div>
-          <div class="gallery-thumbs" id="gallery-thumbs" role="group" aria-label="Views"></div>
+        <div class="panel" id="panel-layers" role="region" aria-label="Layers" hidden>
+          <h3>Wearing now</h3>
+          <div class="layer-list" id="layer-list"></div>
         </div>
 
-        <div class="option">
-          <p class="option-label">Colour <span id="piece-color"></span></p>
-          <div class="swatches" id="swatches" role="radiogroup" aria-label="Colour"></div>
+        <div class="panel" id="panel-size" role="region" aria-label="Measure me" hidden>
+          <h3>Measure me</h3>
+          <p class="panel-text" id="measure-status" role="status">Turn on the mirror, face it with your shoulders and hips in view, then start.</p>
+          <button class="btn btn-ink" id="measure-btn" type="button">Start measuring</button>
+          <dl class="measure-grid">
+            <div><dt>Shoulders</dt><dd id="m-shoulders">—</dd></div>
+            <div><dt>Chest</dt><dd id="m-chest">—</dd></div>
+            <div><dt>Sleeve</dt><dd id="m-sleeve">—</dd></div>
+            <div><dt>Torso</dt><dd id="m-torso">—</dd></div>
+            <div><dt>Height</dt><dd id="m-height">—</dd></div>
+            <div class="measure-size"><dt>Your size</dt><dd id="m-size">—</dd></div>
+          </dl>
+          <div class="measure-inputs">
+            <label>Chest, cm <input type="number" id="in-chest" inputmode="decimal" min="60" max="160" step="0.5" placeholder="98"></label>
+            <label>Height, cm <input type="number" id="in-height" inputmode="decimal" min="120" max="220" step="0.5" placeholder="178"></label>
+            <label>Fit <select id="in-fit"><option value="slim">Slim</option><option value="regular" selected>Regular</option><option value="relaxed">Relaxed</option></select></label>
+          </div>
+          <p class="panel-note">Camera measurements are estimates. Numbers from a tape measure or a body scan replace them.</p>
         </div>
 
-        <div class="option" id="size-option">
-          <p class="option-label">Size <span id="size-note"></span></p>
-          <div class="sizes" id="sizes" role="radiogroup" aria-label="Size"></div>
+        <div class="panel" id="panel-fit" role="region" aria-label="Adjust fit" hidden>
+          <h3>Adjust fit</h3>
+          <label class="range">Width <input type="range" id="fit-width" min="0.8" max="1.3" step="0.01" value="1"></label>
+          <label class="range">Length <input type="range" id="fit-length" min="0.8" max="1.3" step="0.01" value="1"></label>
+          <label class="range">Height on body <input type="range" id="fit-lift" min="-0.3" max="0.3" step="0.01" value="0"></label>
+          <button class="btn btn-line" id="fit-reset" type="button">Reset</button>
         </div>
 
-        <div class="piece-actions">
-          <button class="btn btn-ink btn-lg btn-block" id="piece-wear" type="button"></button>
-          <a class="btn btn-outline btn-block" href="#studio" id="piece-camera">Open the camera mirror</a>
+        <div class="panel" id="panel-photo" role="region" aria-label="Use my photo" hidden>
+          <h3>Wear something you own</h3>
+          <p class="panel-text">Pick a front-on photo of a top on a plain background. It is printed onto the cut you choose and never leaves your device.</p>
+          <label class="field">Cut
+            <select id="upload-cut">
+              <option value="polo">Polo</option>
+              <option value="rugby">Rugby shirt</option>
+              <option value="tee">T-shirt</option>
+              <option value="long">Long-sleeve tee</option>
+              <option value="shirt">Button shirt</option>
+              <option value="sweater">Sweater</option>
+              <option value="jacket">Jacket</option>
+            </select>
+          </label>
+          <label class="btn btn-ink upload-btn">Choose a photo<input type="file" id="upload-file" accept="image/*" class="visually-hidden"></label>
+          <p class="panel-note" id="upload-status" role="status"></p>
         </div>
 
-        <p class="piece-slot" id="piece-slot"></p>
-
-        <div class="accordion">
-          <details>
-            <summary>Description</summary>
-            <p id="piece-blurb"></p>
-          </details>
-          <details>
-            <summary>Material and fit</summary>
-            <dl class="piece-facts">
-              <div><dt>Material</dt><dd id="piece-material"></dd></div>
-              <div><dt>Cut</dt><dd id="piece-cut"></dd></div>
-              <div><dt>Line</dt><dd id="piece-line-2"></dd></div>
-            </dl>
-          </details>
-          <details>
-            <summary>How the mirror fits it</summary>
-            <p>Tops are 3D garments that follow your shoulders, elbows, wrists and hips, including how far each is from the camera, so they turn with you. Eyewear and hats follow your eyes and ears. You can wear one top, one pair of glasses and one hat together.</p>
-          </details>
+        <div class="panel" id="panel-tracking" role="region" aria-label="Tracking" hidden>
+          <h3>Tracking</h3>
+          <label class="field">Accuracy
+            <select id="set-model">
+              <option value="lite">Fastest</option>
+              <option value="full" selected>Balanced</option>
+              <option value="heavy">Most accurate (strong GPU)</option>
+            </select>
+          </label>
+          <label class="check"><input type="checkbox" id="set-cover" checked> Widen the garment to cover what I’m wearing</label>
+          <label class="check"><input type="checkbox" id="set-outline" checked> Trim it to my outline</label>
+          <label class="check"><input type="checkbox" id="set-light" checked> Match my room’s light</label>
+          <label class="check"><input type="checkbox" id="set-predict" checked> Predict motion to cut lag</label>
         </div>
+      </div>
 
-        <div class="complete" id="complete">
-          <p class="option-label">Complete the look</p>
-          <div class="complete-list" id="complete-list"></div>
+      <!-- The rail -->
+      <div class="rail">
+        <div class="rail-tabs" id="rail-tabs" role="group" aria-label="On the rail"></div>
+        <ul class="rail-list" id="rail-list"></ul>
+      </div>
+
+      <!-- 360° scan -->
+      <div class="scan-overlay" id="scan-overlay" hidden>
+        <div class="scan-card" id="scan-intro">
+          <h3>360° scan, about 90 seconds</h3>
+          <p>Stand two to three metres back, with your whole body from head to knees in view. Turn your sound on: a voice tells you each move, and beeps count you in. You’ll turn all the way round, then hold three arm poses. Tight or plain clothes work best.</p>
+          <label class="check"><input type="checkbox" id="scan-photos" checked> Include pictures of me in the report, so the fit can be checked by eye</label>
+          <div class="scan-actions">
+            <button class="btn btn-tape" id="scan-go" type="button">Start the scan</button>
+            <button class="btn btn-line" id="scan-cancel" type="button">Cancel</button>
+          </div>
         </div>
-      </aside>
+        <div class="scan-live" id="scan-live" hidden>
+          <p id="scan-progress"></p>
+          <p class="scan-big" id="scan-title"></p>
+          <p id="scan-hint"></p>
+          <p class="scan-count" id="scan-count"></p>
+          <button class="btn btn-solid" id="scan-stop" type="button">Stop scan</button>
+        </div>
+        <div class="scan-card" id="scan-done" hidden>
+          <h3>Scan complete</h3>
+          <p>Two files were saved to your downloads: a report and a picture sheet.</p>
+          <p id="scan-summary"></p>
+          <div class="scan-actions">
+            <a class="btn btn-tape" id="scan-dl-sheet" download>Save picture sheet</a>
+            <a class="btn btn-ink" id="scan-dl-json" download>Save report</a>
+            <button class="btn btn-line" id="scan-close" type="button">Close</button>
+          </div>
+        </div>
+      </div>
     </section>
 
-    <!-- ======================================================== categories -->
-    <section class="tiles wrap" aria-labelledby="tiles-title">
-      <div class="section-head">
-        <p class="kicker">The collection</p>
-        <h2 id="tiles-title">Classics, <em>cut in 3D.</em></h2>
+    <!-- ============================================================= piece -->
+    <section class="piece wrap" id="piece" aria-labelledby="piece-title">
+      <div class="piece-photos" id="piece-photos"></div>
+      <div class="piece-copy">
+        <h2 id="piece-title"></h2>
+        <p class="piece-blurb" id="piece-blurb"></p>
+        <dl class="facts">
+          <div><dt>Material</dt><dd id="piece-material"></dd></div>
+          <div><dt>Cut</dt><dd id="piece-cut"></dd></div>
+          <div><dt>Line</dt><dd id="piece-line"></dd></div>
+        </dl>
+        <button class="btn btn-ink btn-lg" id="piece-wear" type="button"></button>
+        <h3>Goes with</h3>
+        <div class="goes" id="complete-list"></div>
       </div>
-      <div class="tile-row" id="tile-row"></div>
     </section>
 
     <!-- ======================================================== collection -->
     <section class="collection wrap" id="collection" aria-labelledby="collection-title">
       <div class="collection-head">
-        <div>
-          <p class="kicker">Shop</p>
-          <h2 id="collection-title">Everything here <em>can be tried on.</em></h2>
-        </div>
-        <p class="result-count" id="result-count" role="status"></p>
+        <h2 id="collection-title">Everything on the rail</h2>
+        <p id="result-count" role="status"></p>
       </div>
-
       <div class="filterbar">
         <div class="chips" id="chips" role="group" aria-label="Filter by category"></div>
-        <div class="filter-right">
-          <label class="search">
-            <span class="visually-hidden">Search the collection</span>
-            <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M10.5 10.5 14 14" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
-            <input type="search" id="search" placeholder="Search" autocomplete="off">
-          </label>
-          <label class="sort"><span class="visually-hidden">Order</span>
-            <select id="sort">
-              <option value="featured">Featured</option>
-              <option value="new">New in</option>
-              <option value="name">Name A–Z</option>
-              <option value="price-asc">Price, low to high</option>
-              <option value="price-desc">Price, high to low</option>
-            </select>
-          </label>
-        </div>
+        <label class="search"><span class="visually-hidden">Search the clothes</span><input type="search" id="search" placeholder="Search" autocomplete="off"></label>
+        <label class="sort"><span class="visually-hidden">Order</span>
+          <select id="sort">
+            <option value="featured">Featured</option>
+            <option value="new">New first</option>
+            <option value="name">Name</option>
+            <option value="price-asc">Price, low to high</option>
+            <option value="price-desc">Price, high to low</option>
+          </select>
+        </label>
       </div>
-
-      <div class="now-bar">
-        <p><span class="kicker">In your mirror</span> <span id="now-list"></span></p>
-        <a href="#studio">Back to the mirror <span aria-hidden="true">↑</span></a>
-      </div>
-
       <ul class="grid" id="grid"></ul>
-      <p class="empty" id="empty" hidden>Nothing matches that search. <button class="link" id="clear-search" type="button">Clear filters</button></p>
-      <div class="more"><button class="btn btn-outline" id="show-more" type="button" hidden></button></div>
-      <p class="fineprint">Sample catalogue: pieces and prices are placeholders. The mirror shows each cut as a 3D model scaled to you, not a measured fit.</p>
+      <p class="empty" id="empty" hidden>Nothing matches that search. <button class="link" id="clear-search" type="button">Clear it</button></p>
+      <div class="more"><button class="btn btn-line btn-lg" id="show-more" type="button" hidden></button></div>
+      <p class="fineprint">A sample catalogue: names and prices are placeholders. The mirror shows the cut scaled to you, not a measured fit.</p>
     </section>
 
-    <!-- ============================================================ how -->
-    <section class="how" id="how" aria-labelledby="how-title">
-      <div class="wrap how-grid">
-        <div class="how-copy">
-          <p class="kicker">How it works</p>
-          <h2 id="how-title">A mirror that <em>knows your shape.</em></h2>
-          <p class="how-lede">Your camera tracks 33 points on your body, in 3D, many times a second. Each garment is rebuilt around them every frame, so the sleeves follow your arms and the side seam appears as you turn.</p>
-          <ol class="steps">
-            <li><span>01</span><div><h3>Find your light</h3><p>Face a window or a lamp, with no bright light behind you.</p></div></li>
-            <li><span>02</span><div><h3>Step back and turn</h3><p>Shoulders to hips in frame, then turn slowly: side, back, side.</p></div></li>
-            <li><span>03</span><div><h3>Measure and keep</h3><p>Get a size from your proportions, and capture stills of each look.</p></div></li>
-          </ol>
+    <!-- ============================================================== made -->
+    <section class="made" id="made" aria-labelledby="made-title">
+      <figure class="look">
+        <img src="assets/lookbook.webp" alt="Three mannequins wearing a green and navy rugby shirt, a stone Harrington jacket and a cream cable sweater" loading="lazy" width="2200" height="1100">
+      </figure>
+      <div class="wrap made-grid">
+        <div class="made-head">
+          <h2 id="made-title">Cut flat, then sewn, then worn.</h2>
+          <p>Most virtual try-ons paste a picture over you. These clothes are made the way clothes are made, so they have a side, a back and an inside.</p>
         </div>
-        <figure class="how-figure">
-          <img src="assets/turnaround.png" alt="A navy polo rendered from the front, three-quarter, side and back" loading="lazy">
-          <figcaption>One garment, four angles: front, three-quarter, side and back.</figcaption>
+        <figure class="pattern">
+          <canvas id="pattern-canvas" role="img" aria-label="The flat pattern pieces of the garment you are wearing"></canvas>
+          <figcaption>The pattern of <span id="pattern-name"></span>, piece by piece. Stripes break at the seams because they are cut that way.</figcaption>
         </figure>
-      </div>
-      <div class="wrap features">
-        <div><h3>Fits your outline</h3><p>A person mask keeps the garment inside your silhouette.</p></div>
-        <div><h3>Matches your light</h3><p>The shirt takes on the brightness and colour of your room.</p></div>
-        <div><h3>Keeps up</h3><p>Motion prediction trims lag when you move quickly.</p></div>
-        <div><h3>Private by design</h3><p>Tracking runs in your browser. Video is never uploaded.</p></div>
+        <ol class="steps">
+          <li><h3>Cut</h3><p>Front, back, sleeves and collar are drafted in centimetres, with the fabric and stitching drawn onto each piece.</p></li>
+          <li><h3>Sew and drape</h3><p>A cloth simulation joins the seams on a body and lets gravity find the folds, in six different arm poses.</p></li>
+          <li><h3>Fit to you</h3><p>Your camera finds 33 points on your body. The drape bends to them, blending between poses as you move.</p></li>
+          <li><h3>Light</h3><p>The fabric picks up the brightness and colour of your room, and your arms cast shadows on it.</p></li>
+        </ol>
       </div>
     </section>
 
-    <!-- ============================================================= faq -->
-    <section class="faq wrap" aria-labelledby="faq-title">
-      <div class="section-head">
-        <p class="kicker">Questions</p>
-        <h2 id="faq-title">Good to <em>know.</em></h2>
-      </div>
-      <div class="accordion faq-list">
-        <details><summary>Is my video uploaded anywhere?</summary><p>No. The camera feed, body tracking and any photos you capture are processed in your browser and stay on your device. The only downloads are the tracking model and the 3D library, fetched once.</p></details>
-        <details><summary>Which browsers and devices work?</summary><p>A current Chrome, Edge, Safari or Firefox on a laptop or phone with a camera. The page must be opened over HTTPS. The “Most accurate” tracking setting needs a strong graphics card.</p></details>
-        <details><summary>How accurate is the size suggestion?</summary><p>It is an estimate from a single camera: good for a starting point, not a tailor’s measurement. Enter your chest and height from a tape measure or a 3D body scan for a firmer answer.</p></details>
-        <details><summary>Can I try on my own clothes?</summary><p>Yes. Under “Your photo”, upload a front-on photo of a top on a plain background and choose its cut. The photo becomes the front of a 3D garment; the sides, back and sleeves take its colour.</p></details>
-        <details><summary>Why does the garment look off when I turn my back?</summary><p>Single-camera trackers are trained mostly on people facing them. Level detects a back view and corrects left and right, but fast turns can still confuse it for a moment. Turning slowly helps.</p></details>
+    <!-- ========================================================= questions -->
+    <section class="questions wrap" id="questions" aria-labelledby="questions-title">
+      <h2 id="questions-title">Questions</h2>
+      <div class="faq-list">
+        <details><summary>Is my video uploaded anywhere?</summary><p>No. The camera, the tracking and any photo you take are handled in your browser and stay on your device. The page only downloads the tracking model, the 3D library and the garments.</p></details>
+        <details><summary>What do I need?</summary><p>A current Chrome, Edge, Safari or Firefox on a laptop or phone with a camera. Stand back until your shoulders and hips are in frame, with a window or lamp in front of you rather than behind.</p></details>
+        <details><summary>Will it hide what I’m wearing?</summary><p>Mostly. The garment widens to cover the top you have on, but a hood or a very loose sleeve can still show. Something close-fitting works best.</p></details>
+        <details><summary>How good is the size suggestion?</summary><p>It is an estimate from one camera, so treat it as a starting point. Type in your chest and height for a firmer answer.</p></details>
+        <details><summary>Why does it wobble when I spin fast?</summary><p>A single camera has to guess at depth, and it sees least when your back is turned. Turning slowly helps, and so does the “Most accurate” tracking setting on a strong computer.</p></details>
       </div>
     </section>
   </main>
 
-  <footer class="site-footer">
+  <footer class="foot">
     <div class="wrap">
-      <p class="footer-mark" aria-hidden="true">LEVEL</p>
-      <div class="footer-row">
-        <p>Level · The 3D fitting room</p>
-        <p>Body tracking by MediaPipe Pose Landmarker, 3D by three.js. Both run in your browser.</p>
-      </div>
+      <p class="wordmark">Level</p>
+      <p>Body tracking by MediaPipe, 3D by three.js, fitting body from MakeHuman (CC0). Everything runs in your browser.</p>
     </div>
   </footer>
 
   <script src="js/catalog.js"></script>
   <script src="js/garments.js"></script>
   <script src="js/cloth.js"></script>
+  <script src="js/extras.js"></script>
   <script src="js/wear3d.js"></script>
   <script src="js/photo.js"></script>
   <script src="js/mirror.js"></script>

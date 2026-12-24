@@ -131,7 +131,9 @@
     // Ear height, from the widest part of the head.
     RIG = {
       J, S, Hp,
-      ears: [0, J.head[1] + 4.5, J.head[2] - 1.2],
+      ears: [0, 168, 5],
+      eyes: [0, 169.4, 14.6],
+      earSpan: 15.4,
       width: J.shL[0] - J.shR[0],
       hip: J.hipL[0] - J.hipR[0],
       torso: len(sub(S, Hp)),
@@ -225,12 +227,36 @@
       pose[s] = blend(s === 'L' ? u : [-u[0], u[1], u[2]], s === 'L' ? f : [-f[0], f[1], f[2]]);
     }
 
-    // Head: from the ears when they're seen, else straight up.
+    // Head: turned by the ears, nodded by the eyes. With no face in view it
+    // simply sits on the neck.
     const ears = body.earL && body.earR ? [P(body.earL), P(body.earR)] : null;
     if (ears) {
-      const side = across(sub(ears[0], ears[1]), up, sideS);
-      const kHead = dot(side, sideS) > 0.1 ? side : sideS;
-      M.head = affine(mm(cols(kHead, up, cross(up, kHead)), diag(kx, kx, kx)), RIG.ears, mid(ears[0], ears[1]));
+      const E = mid(ears[0], ears[1]);
+      let x = unit(sub(ears[0], ears[1]), sideS);
+      if (dot(x, sideS) < -0.2) x = sideS;
+      const kh1 = clamp(len(sub(ears[0], ears[1])) / RIG.earSpan, kx * 0.9, kx * 1.18);
+      let f = across(fwd, x, fwd);
+      let eyes = null;
+      if (body.eyeL && body.eyeR) {
+        eyes = mid(P(body.eyeL), P(body.eyeR));
+        const r = sub(RIG.eyes, RIG.ears);
+        const pitch = Math.atan2(r[1], r[2]);
+        const seen = across(sub(eyes, E), x, f);
+        // Undo the rest angle between the ears and the eyes.
+        const u0 = cross(seen, mul(x, -1));
+        f = across(add(mul(seen, Math.cos(pitch)), mul(u0, -Math.sin(pitch) * Math.sign(dot(u0, up) || 1))), x, f);
+        if (dot(f, fwd) < -0.2) f = across(fwd, x, fwd);
+      }
+      let u = cross(f, mul(x, -1));
+      if (dot(u, up) < 0) u = mul(u, -1);
+      const A = mm(cols(x, u, f), diag(kh1, kh1, kh1));
+      M.head = affine(A, RIG.ears, E);
+      if (eyes) {
+        // Glasses are judged by the eyes: line them up exactly.
+        const at = apply(M.head, RIG.eyes);
+        M.head[3] += (eyes[0] - at[0]) * 0.8;
+        M.head[7] += (eyes[1] - at[1]) * 0.8;
+      }
     } else {
       M.head = affine(mm(C, diag(kx, kx, kx)), RIG.J.neck, apply(M.chest, RIG.J.neck));
     }
@@ -259,7 +285,7 @@
   /* ------------------------------------------------------------ skinning */
 
   /** Rest points plus pose folds, carried by the bones. Writes px into `out`. */
-  function skin(piece, maps, pose, out, shrink) {
+  function skin(piece, maps, pose, out, shrink, grow) {
     const { rest, bi, bw } = piece;
     const n = piece.meta.points;
     const B = piece.bmat;
@@ -290,8 +316,9 @@
           z += piece.d[o + i3 + 2] * w;
         }
       }
-      if (shrink && shrink[i]) {
-        const s = shrink[i] / 12700; // stored normals run to 127; shrink is in mm
+      if (shrink && (shrink[i] || (grow && grow[i]))) {
+        // Stored normals run to 127; shrink is in tenths of a millimetre, grow in cm.
+        const s = shrink[i] / 12700 - (grow ? (grow[i] / 127) * Math.max(0, 1 - shrink[i] / 24) : 0);
         x -= piece.n[i3] * s;
         y -= piece.n[i3 + 1] * s;
         z -= piece.n[i3 + 2] * s;
@@ -463,6 +490,11 @@
       return load();
     }
 
+    /** The packed garment a product is cut from. */
+    static garment(product) {
+      return loadData(fileFor(product));
+    }
+
     static get ready() {
       return Boolean(T && BODY);
     }
@@ -488,18 +520,19 @@
       const key = new T.DirectionalLight(0xffffff, 2.1);
       key.castShadow = true;
       key.shadow.mapSize.setScalar(opts.shadow || (small() ? 1024 : 2048));
-      key.shadow.radius = 5;
+      key.shadow.intensity = 0.8;
       this.lights = { hemi: new T.HemisphereLight(0xfffaf2, 0x6b6258, 0.35), key, rim: new T.DirectionalLight(0xdfe8ff, 0.7) };
       this.scene.add(this.lights.hemi, key, key.target, this.lights.rim);
       this.light = { gain: 1, tint: new T.Color(1, 1, 1) };
       this.setLighting(1, null);
 
       this.ghost = new T.MeshBasicMaterial({ colorWrite: false });
-      this.form = new T.MeshPhysicalMaterial({ color: 0xd9d2c6, roughness: 0.62, sheen: 0.3, sheenRoughness: 0.6, envMapIntensity: 0.85 });
+      this.form = new T.MeshPhysicalMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.62, sheen: 0.3, sheenRoughness: 0.6, envMapIntensity: 0.85 });
       this.body = makePiece(BODY, this.ghost, true);
       this.body.mesh.renderOrder = -1;
       this.body.mesh.castShadow = this.body.mesh.receiveShadow = true;
       this.body.shrink = new Uint8Array(BODY.meta.points);
+      this._dressForm();
       this.scene.add(this.body.mesh);
 
       this.garment = null;
@@ -527,6 +560,24 @@
       key.color.copy(L.tint);
       hemi.color.copy(L.tint);
       this.scene.environmentIntensity = 0.74 * L.gain;
+    }
+
+    /** The mannequin wears plain dark trousers under whatever you pick. */
+    _dressForm() {
+      const n = BODY.meta.points;
+      const col = new Float32Array(n * 3);
+      const skinTone = new T.Color(0xd9d2c6);
+      const cloth = new T.Color(0x2b3036);
+      const pelvis = BODY.meta.bones.indexOf('pelvis');
+      this.body.trouser = new Float32Array(n);
+      for (let i = 0; i < n; i++) {
+        let w = 0;
+        for (let k = 0; k < 4; k++) if (BODY.bi[i * 4 + k] === pelvis) w += BODY.bw[i * 4 + k] / 255;
+        const on = w > 0.5 && BODY.rest[i * 3 + 1] < 102;
+        (on ? cloth : skinTone).toArray(col, i * 3);
+        this.body.trouser[i] = on ? 0.9 : 0;
+      }
+      this.body.mesh.geometry.setAttribute('color', new T.BufferAttribute(col, 3));
     }
 
     /* ---------------------------------------------------------- garment */
@@ -582,6 +633,51 @@
         g.mesh.geometry.dispose();
       };
       return g;
+    }
+
+    /** Hats and glasses: { eyewear, hat }, each a product or null. */
+    setExtras(layers) {
+      this.extras ??= {};
+      for (const slot of ['eyewear', 'hat']) {
+        const p = layers[slot] || null;
+        const was = this.extras[slot];
+        if ((was?.id || null) === (p?.id || null)) continue;
+        if (was) {
+          this.scene.remove(was.group);
+          was.group.traverse((o) => {
+            o.geometry?.dispose();
+            o.material?.dispose();
+          });
+        }
+        this.extras[slot] = null;
+        if (!p) continue;
+        const group = new T.Group();
+        for (const part of Level.extras.build(p)) {
+          const geo = new T.BufferGeometry();
+          geo.setAttribute('position', new T.Float32BufferAttribute(part.pos, 3));
+          geo.setAttribute('color', new T.Float32BufferAttribute(part.col, 3));
+          geo.setIndex(part.idx);
+          geo.computeVertexNormals();
+          const m = part.mat;
+          const solid = (m.opacity ?? 1) >= 1;
+          const mesh = new T.Mesh(geo, new T.MeshPhysicalMaterial({
+            vertexColors: true, side: T.DoubleSide, roughness: m.rough, metalness: m.metal, sheen: m.sheen || 0, sheenRoughness: 0.5,
+            clearcoat: m.coat || 0, clearcoatRoughness: 0.08, transparent: !solid, opacity: m.opacity ?? 1,
+          }));
+          mesh.castShadow = solid;
+          mesh.receiveShadow = Boolean(m.sheen);
+          mesh.frustumCulled = false;
+          mesh.renderOrder = solid ? 0 : 2;
+          group.add(mesh);
+        }
+        group.matrixAutoUpdate = false;
+        this.scene.add(group);
+        this.extras[slot] = { id: p.id, group };
+      }
+    }
+
+    get dressed() {
+      return Boolean(this.garment || this.extras?.eyewear || this.extras?.hat);
     }
 
     _swap(g) {
@@ -679,7 +775,7 @@
      */
     render(body, W, H, opts = {}) {
       const mannequin = Boolean(opts.mannequin);
-      if (!this.garment && !mannequin) return null;
+      if (!this.dressed && !mannequin) return null;
       const scale = Math.min(1, (opts.maxSize || 1600) / Math.max(W, H));
       const rw = Math.max(1, Math.round(W * scale));
       const rh = Math.max(1, Math.round(H * scale));
@@ -695,11 +791,18 @@
       const bare = solve(body, {});
       if (!bare) return null;
       const B = this.body;
-      skin(B, bare.M, null, B.P, B.shrink);
+      skin(B, bare.M, null, B.P, B.shrink, mannequin ? B.trouser : null);
       B.mesh.visible = !opts.hollow;
       B.mesh.material = mannequin ? this.form : this.ghost;
       if (mannequin) normalsOf(B.P, B.tri, B.triCount, B.N);
       B.mesh.geometry.attributes.position.needsUpdate = B.mesh.geometry.attributes.normal.needsUpdate = true;
+
+      const h = bare.M.head;
+      for (const x of Object.values(this.extras || {})) {
+        if (!x) continue;
+        x.group.visible = Boolean(body.earL && body.earR);
+        x.group.matrix.set(h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7], h[8], h[9], h[10], h[11], 0, 0, 0, 1);
+      }
 
       if (this.garment) this._updateGarment(solve(body, opts.fit || {}), opts.time ?? performance.now());
 

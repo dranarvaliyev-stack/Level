@@ -36,7 +36,7 @@
   // What the cloth is made of: surface relief, and how it takes light.
   const CLOTH = {
     jersey: { rough: 0.92, sheen: 0.35, micro: 0.5 },
-    pique: { rough: 0.9, sheen: 0.35, micro: 0.8 },
+    pique: { rough: 0.9, sheen: 0.35, micro: 0.5 },
     weave: { rough: 0.78, sheen: 0.22, micro: 0.55 },
     flannel: { rough: 1, sheen: 0.8, micro: 0.5 },
     knit: { rough: 1, sheen: 0.75, micro: 1.1 },

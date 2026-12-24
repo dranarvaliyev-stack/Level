@@ -13,9 +13,10 @@
 
   const state = {
     // Which product sits in each mirror slot, and whether that layer is shown.
-    chosen: { top: 'heritage-polo-navy', eyewear: 'tortoise-square', hat: null },
+    chosen: { top: 'rugby-navy-green', eyewear: 'tortoise-square', hat: null },
     shown: { top: true, eyewear: false, hat: false },
-    focus: 'heritage-polo-navy', // piece described in the side panel
+    focus: 'rugby-navy-green', // piece described on the page
+    rail: 'polos',
     category: 'all',
     query: '',
     sort: 'featured',
@@ -26,21 +27,25 @@
   /* ----------------------------------------------------------------- mirror */
 
   const stage = $('stage');
+  const room = $('studio');
   const statusEl = $('mirror-status');
 
   const mirror = new Mirror($('mirror-canvas'), ({ mode, message, tone }) => {
     statusEl.textContent = message;
     statusEl.dataset.tone = tone;
     stage.dataset.mode = mode;
+    room.dataset.mode = mode;
     $('stage-idle').hidden = mode === 'live';
+    $('cta-idle').hidden = mode === 'live';
     $('stage-live').hidden = mode !== 'live';
     $('camera-on').disabled = mode === 'starting';
   });
-  $('piece-camera').addEventListener('click', () => {
-    if (mirror.mode === 'idle') mirror.start();
-  });
 
   Level.mirror = mirror;
+  const narrow = window.matchMedia('(max-width: 860px)');
+  const layStage = () => (mirror.idleLayout = narrow.matches ? { scale: 0.52, x: 0.5, y: 0.44 } : { scale: 0.72, x: 0.5, y: 0.4 });
+  narrow.addEventListener('change', layStage);
+  layStage();
 
   function syncMirror() {
     const layers = {};
@@ -76,7 +81,7 @@
     },
   };
 
-  const settingInputs = { model: $('set-model'), outline: $('set-outline'), light: $('set-light'), predict: $('set-predict') };
+  const settingInputs = { model: $('set-model'), cover: $('set-cover'), outline: $('set-outline'), light: $('set-light'), predict: $('set-predict') };
   const saved = store.get('tracking', {});
   for (const [k, el] of Object.entries(settingInputs)) {
     if (saved[k] != null) {
@@ -205,6 +210,7 @@
       state.chosen.top = product.id;
       state.shown.top = true;
       state.focus = product.id;
+      state.rail = 'yours';
       update();
       uploadStatus.dataset.tone = 'ok';
       uploadStatus.textContent = look.keyed
@@ -237,9 +243,9 @@
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     const btn = $('capture');
-    const label = btn.lastChild;
-    label.textContent = ' Saved to your device';
-    setTimeout(() => { label.textContent = ' Capture still'; }, 1800);
+    const label = btn.querySelector('span');
+    label.textContent = 'Saved';
+    setTimeout(() => { label.textContent = 'Take a photo'; }, 1800);
   });
 
   /* ------------------------------------------------------------ 360 scan */
@@ -255,7 +261,7 @@
   function showScan(part) {
     scanUI.overlay.hidden = !part;
     for (const k of ['intro', 'live', 'done']) scanUI[k].hidden = k !== part;
-    stage.classList.toggle('is-scanning', part === 'live');
+    room.classList.toggle('is-scanning', part === 'live');
   }
   $('scan-start').addEventListener('click', () => showScan('intro'));
   $('scan-cancel').addEventListener('click', () => showScan(null));
@@ -324,27 +330,23 @@
     syncFit();
   });
 
-  /* -------------------------------------------------------------- tabs */
+  /* -------------------------------------------------------------- tools */
 
-  const tabs = [...document.querySelectorAll('.tab')];
-  function selectTab(tab) {
-    for (const t of tabs) {
-      const on = t === tab;
-      t.setAttribute('aria-selected', String(on));
-      t.tabIndex = on ? 0 : -1;
+  const tools = [...document.querySelectorAll('.tool')];
+  function openTool(tool) {
+    for (const t of tools) {
+      const on = t === tool && t.getAttribute('aria-expanded') !== 'true';
+      t.setAttribute('aria-expanded', String(on));
       $(t.getAttribute('aria-controls')).hidden = !on;
     }
   }
-  tabs.forEach((tab, i) => {
-    tab.tabIndex = i ? -1 : 0;
-    tab.addEventListener('click', () => selectTab(tab));
-    tab.addEventListener('keydown', (e) => {
-      const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
-      if (!d) return;
-      const next = tabs[(i + d + tabs.length) % tabs.length];
-      selectTab(next);
-      next.focus();
-    });
+  for (const t of tools) t.addEventListener('click', () => openTool(t));
+  $('tools').addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    const open = tools.find((t) => t.getAttribute('aria-expanded') === 'true');
+    if (!open) return;
+    openTool(null);
+    open.focus();
   });
 
   /* ------------------------------------------------------- layers and piece */
@@ -410,52 +412,141 @@
     return p.color;
   }
 
-  // Image for an <img>, from the 3D renderer; falls back to the flat drawing.
-  function setRender(img, product, view, urgent, onDone) {
-    img.dataset.want = `${product.id}|${product._v || 0}|${view}`;
-    if (product.slot !== 'top' || !shots) return onDone?.(false);
-    shots.shot(product, view, urgent).then((url) => {
-      if (img.dataset.want !== `${product.id}|${product._v || 0}|${view}`) return;
-      if (url) {
-        img.src = url;
-        img.classList.add('is-on');
+  /* A backdrop for each piece, mixed from its own colour: a quiet version of
+     the shade opposite it, so navy sits on sand and cream sits on slate. */
+  const hexHsl = (hex) => {
+    const n = parseInt(hex.slice(1), 16);
+    const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => v / 255);
+    const max = Math.max(r, g, b);
+    const min = Math.min(r, g, b);
+    const l = (max + min) / 2;
+    const d = max - min;
+    if (!d) return [210, 0, l];
+    const h = max === r ? ((g - b) / d + 6) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    return [h * 60, d / (1 - Math.abs(2 * l - 1)), l];
+  };
+  function field(p) {
+    const base = p.pattern === 'stripe' || p.pattern === 'hoop' || p.pattern === 'pinstripe' ? p.accent : p.color;
+    const [h, s, l] = hexHsl(base);
+    const pale = hexHsl(p.color)[2] > 0.68;
+    const grey = s < 0.08;
+    const hue = grey ? 205 : (h + 180) % 360;
+    // Pale cloth needs a deeper wall behind it.
+    return pale ? [hue, grey ? 14 : 20, 70] : [hue, grey ? 16 : 26, l < 0.3 ? 80 : 84];
+  }
+  const css = ([h, s, l], up = 0) => `hsl(${Math.round(h)} ${s}% ${Math.min(96, l + up)}%)`;
+
+  /** Fill `img` with a product picture, or `canvas` with the drawing if there is none. */
+  function setPhoto(img, canvas, product, view) {
+    const want = (img.dataset.want = `${product.id}|${product._v || 0}|${view}`);
+    const flat = () => {
+      img.hidden = true;
+      if (canvas) {
+        canvas.hidden = false;
+        requestAnimationFrame(() => renderProduct(canvas, product));
       }
-      onDone?.(Boolean(url));
+      return false;
+    };
+    return shots.shot(product, view).then((url) => {
+      if (img.dataset.want !== want) return false;
+      if (!url) return flat();
+      img.onerror = flat;
+      img.hidden = false;
+      if (canvas) canvas.hidden = true;
+      img.src = url;
+      return true;
     });
   }
+  function picture(product, view, alt = '') {
+    const img = document.createElement('img');
+    img.alt = alt;
+    img.loading = 'lazy';
+    img.decoding = 'async';
+    const canvas = document.createElement('canvas');
+    canvas.hidden = true;
+    canvas.setAttribute('aria-hidden', 'true');
+    setPhoto(img, canvas, product, view);
+    return [img, canvas];
+  }
 
-  let galleryView = 'front';
-  const VIEW_NAMES = { front: 'Front', turn: 'Three-quarter', side: 'Side', back: 'Back' };
+  const VIEW_NAMES = { front: 'front', turn: 'three-quarter', back: 'back' };
+  function renderPhotos(product) {
+    const wrap = $('piece-photos');
+    wrap.style.setProperty('--tint', css(field(product), 5));
+    const views = product.slot === 'top' ? ['front', 'turn', 'back'] : ['front'];
+    wrap.replaceChildren(...views.map((v) => {
+      const f = document.createElement('figure');
+      f.append(...picture(product, v, `${product.name}, ${product.colorName || ''} ${VIEW_NAMES[v]} view`));
+      return f;
+    }));
+  }
 
-  function renderGallery(product) {
-    const main = $('gallery-main');
-    const box = main.parentElement;
-    const thumbs = $('gallery-thumbs');
-    thumbs.replaceChildren();
-    box.classList.remove('has-render');
-    main.removeAttribute('src');
-    main.alt = `${product.name}, ${VIEW_NAMES[galleryView].toLowerCase()} view`;
-    renderProduct($('piece-canvas'), product);
-    if (product.slot !== 'top' || product.category === 'yours') {
-      thumbs.hidden = true;
-      return;
-    }
-    thumbs.hidden = false;
-    setRender(main, product, galleryView, true, (ok) => box.classList.toggle('has-render', ok));
-    for (const view of ['front', 'turn', 'side', 'back']) {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.setAttribute('aria-pressed', String(view === galleryView));
-      b.setAttribute('aria-label', `${VIEW_NAMES[view]} view`);
-      const im = document.createElement('img');
-      im.alt = '';
-      b.append(im);
-      setRender(im, product, view, false);
-      b.addEventListener('click', () => {
-        galleryView = view;
-        renderGallery(product);
-      });
-      thumbs.append(b);
+  /* The flat pattern of the top being worn, painted by the same code that
+     dresses you, with each piece cut out along its seams. */
+  let patternKey = '';
+  async function renderPattern() {
+    const top = byId(state.chosen.top);
+    const cv = $('pattern-canvas');
+    if (!top || patternKey === `${top.id}|${top._v || 0}`) return;
+    patternKey = `${top.id}|${top._v || 0}`;
+    const key = patternKey;
+    try {
+      await Level.Wear3D.load();
+      const src = await Level.Wear3D.garment(top);
+      if (key !== patternKey) return;
+      const { meta } = src;
+      const art = Level.cloth.paint(top, meta, 2048);
+      const s = art.color.width / meta.size[0];
+      const P = meta.panels;
+      const pieces = [['sleeveL', 1], ['front', 1], ['back', 1], ['sleeveL', -1]];
+      const gap = 5;
+      const tall = P.front.box[3] - P.front.box[1];
+      const cw = pieces.reduce((a, [n]) => a + P[n].box[2] - P[n].box[0] + gap, gap);
+      const collar = P.fall || P.band;
+      const ch = tall + (collar.box[3] - collar.box[1]) + gap * 3;
+      const k = 2000 / cw;
+      cv.width = 2000;
+      cv.height = Math.round(ch * k);
+      const c = cv.getContext('2d');
+      c.scale(k, k);
+      const lay = (name, x, y, flip) => {
+        const p = P[name];
+        const [x0, y0, x1, y1] = p.box;
+        const w = x1 - x0;
+        const h = y1 - y0;
+        c.save();
+        c.translate(x + (flip < 0 ? w : 0), y);
+        c.scale(flip, 1);
+        c.beginPath();
+        if (p.segs) {
+          let first = true;
+          for (const seg of Object.values(p.segs)) for (const [px, py] of seg) (first ? c.moveTo(px - x0, y1 - py) : c.lineTo(px - x0, y1 - py), (first = false));
+        } else {
+          c.rect(0, 0, w, h);
+        }
+        c.closePath();
+        c.save();
+        c.shadowColor = 'rgba(0,0,0,0.45)';
+        c.shadowBlur = 1.6 * k;
+        c.shadowOffsetY = 0.7 * k;
+        c.fillStyle = top.color;
+        c.fill();
+        c.restore();
+        c.clip();
+        c.drawImage(art.color, (p.x + x0) * s, (p.y - y1) * s, w * s, h * s, 0, 0, w, h);
+        c.restore();
+      };
+      let x = gap;
+      for (const [n, f] of pieces) {
+        lay(n, x, gap, f);
+        x += P[n].box[2] - P[n].box[0] + gap;
+      }
+      const cwid = collar.box[2] - collar.box[0];
+      lay(P.fall ? 'fall' : 'band', (cw - cwid) / 2, tall + gap * 2, 1);
+      $('pattern-name').textContent = `your ${(top.name || '').toLowerCase()}`;
+    } catch (err) {
+      console.warn('Pattern unavailable', err);
+      patternKey = '';
     }
   }
 
@@ -467,7 +558,7 @@
     $('size-option').hidden = !apparel;
     if (!apparel) return;
     if (!state.size) state.size = recommended || 'M';
-    $('size-note').textContent = recommended ? `· We suggest ${recommended} from your measurements` : '· Measure yourself in the mirror for a suggestion';
+    $('size-note').textContent = recommended ? `We suggest ${recommended} from your measurements` : '';
     for (const size of SIZE_LIST) {
       const b = document.createElement('button');
       b.type = 'button';
@@ -488,25 +579,20 @@
     const product = byId(state.focus);
     if (!product) return;
     const worn = state.chosen[product.slot] === product.id && state.shown[product.slot];
-    $('piece-line').textContent = product.line;
-    $('piece-name').textContent = product.style || product.name;
+    const f = field(product);
+    room.style.setProperty('--field', css(f));
+    room.style.setProperty('--field-hi', css(f, 9));
+    for (const id of ['piece-name', 'piece-title']) $(id).textContent = product.style || product.name;
     $('piece-price').textContent = money.format(product.price);
-    const tag = $('piece-tag');
-    tag.hidden = !product.tag;
-    tag.textContent = product.tag || '';
     $('piece-color').textContent = product.colorName || '';
     $('piece-blurb').textContent = product.blurb;
     $('piece-material').textContent = product.material;
     $('piece-cut').textContent = CUT_LABELS[product.kind] || product.kind;
-    $('piece-line-2').textContent = product.line;
+    $('piece-line').textContent = product.line;
 
     const wearBtn = $('piece-wear');
-    wearBtn.textContent = worn ? 'In your mirror ✓' : 'Try it on';
-    wearBtn.setAttribute('aria-pressed', String(worn));
+    wearBtn.textContent = worn ? 'Take it off' : 'Put it on';
     wearBtn.onclick = () => wear(product, !worn);
-    $('piece-slot').textContent = worn
-      ? `Showing in the mirror as your ${SLOT_LABELS[product.slot].toLowerCase()}. Press again to take it off.`
-      : `Not in the mirror yet. It will replace your current ${SLOT_LABELS[product.slot].toLowerCase()}.`;
 
     // Colour swatches
     const sw = $('swatches');
@@ -532,12 +618,50 @@
     }
 
     renderSizes(product);
-    renderGallery(product);
+    renderPhotos(product);
     renderComplete(product);
+  }
 
-    const top = state.shown.top && state.chosen.top ? byId(state.chosen.top) : null;
-    const first = top || SLOTS.map((s) => (state.shown[s] && state.chosen[s] ? byId(state.chosen[s]) : null)).find(Boolean);
-    $('stage-name').textContent = first ? first.name : 'nothing yet';
+  /* --------------------------------------------------------------- the rail */
+
+  const railTabs = CATEGORIES.filter((c) => c.id !== 'yours');
+  function renderRail() {
+    const mine = PRODUCTS.some((p) => p.category === 'yours');
+    $('rail-tabs').replaceChildren(...[...railTabs, ...(mine ? [CATEGORIES.find((c) => c.id === 'yours')] : [])].map((c) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'rail-tab';
+      b.textContent = c.label;
+      b.setAttribute('aria-pressed', String(c.id === state.rail));
+      b.addEventListener('click', () => {
+        state.rail = c.id;
+        renderRail();
+        $('rail-list').scrollLeft = 0;
+      });
+      return b;
+    }));
+    const list = $('rail-list');
+    if (list.dataset.rail !== `${state.rail}${mine ? PRODUCTS.length : ''}`) {
+      list.dataset.rail = `${state.rail}${mine ? PRODUCTS.length : ''}`;
+      list.replaceChildren(...PRODUCTS.filter((p) => p.category === state.rail).map((p) => {
+        const li = document.createElement('li');
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'rail-item';
+        b.dataset.id = p.id;
+        b.style.setProperty('--tint', css(field(p), 6));
+        b.setAttribute('aria-label', `${p.name}, ${p.colorName || ''}`);
+        b.title = `${p.name}, ${p.colorName || ''}`;
+        b.append(...picture(p, 'front'));
+        b.addEventListener('click', () => wear(p, !(p.slot !== 'top' && state.chosen[p.slot] === p.id && state.shown[p.slot])));
+        li.append(b);
+        return li;
+      }));
+    }
+    for (const b of list.querySelectorAll('.rail-item')) {
+      const p = byId(b.dataset.id);
+      b.setAttribute('aria-pressed', String(Boolean(p) && state.chosen[p.slot] === p.id && state.shown[p.slot]));
+    }
   }
 
   // Two pairs of glasses and two hats that suit the piece's colour.
@@ -557,13 +681,12 @@
       b.type = 'button';
       b.className = 'mini';
       b.setAttribute('aria-pressed', String(on));
-      const c = document.createElement('canvas');
-      c.setAttribute('aria-hidden', 'true');
       const t = document.createElement('span');
       const small = document.createElement('small');
-      small.textContent = on ? 'In your mirror' : `${money.format(p.price)} · Try on`;
+      small.textContent = on ? 'Wearing now' : money.format(p.price);
       t.append(p.style || p.name, small);
-      b.append(c, t);
+      const pic = picture(p, 'front');
+      b.append(...pic, t);
       b.addEventListener('click', () => {
         if (on) {
           state.shown[p.slot] = false;
@@ -575,47 +698,6 @@
         }
       });
       list.append(b);
-      requestAnimationFrame(() => renderProduct(c, p));
-    }
-  }
-
-  function wornProducts() {
-    return SLOTS.filter((s) => state.shown[s] && state.chosen[s]).map((s) => byId(state.chosen[s]));
-  }
-
-  /* -------------------------------------------------------- category tiles */
-
-  const TILES = [
-    { category: 'polos', title: 'Polos & rugby', hero: 'rugby-navy-green', bg: '#dfe3dc' },
-    { category: 'shirts', title: 'Shirting', hero: 'gingham-blue', bg: '#e1e6ee' },
-    { category: 'sweaters', title: 'Knitwear', hero: 'cricket-cable', bg: '#ece4d4' },
-    { category: 'jackets', title: 'Outerwear', hero: 'stone-harrington', bg: '#e6e0d6' },
-  ];
-  function renderTiles() {
-    const row = $('tile-row');
-    row.replaceChildren();
-    for (const t of TILES) {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'tile';
-      b.style.background = `radial-gradient(90% 70% at 50% 35%, #faf7f1, ${t.bg})`;
-      const img = document.createElement('img');
-      img.alt = '';
-      const title = document.createElement('b');
-      title.textContent = t.title;
-      const n = PRODUCTS.filter((p) => p.category === t.category).length;
-      const small = document.createElement('small');
-      small.textContent = `${n} pieces`;
-      b.append(img, title, small);
-      b.addEventListener('click', () => {
-        state.category = t.category;
-        state.limit = PAGE_SIZE;
-        renderCollection();
-        $('collection').scrollIntoView({ behavior: 'smooth' });
-      });
-      row.append(b);
-      const hero = byId(t.hero);
-      if (hero) lazy(b, () => setRender(img, hero, 'turn', false));
     }
   }
 
@@ -673,10 +755,7 @@
       btn.type = 'button';
       btn.className = 'chip';
       btn.setAttribute('aria-pressed', String(state.category === c.id));
-      const n = document.createElement('span');
-      n.className = 'chip-count';
-      n.textContent = counts[c.id];
-      btn.append(c.label, n);
+      btn.textContent = c.label;
       btn.addEventListener('click', () => {
         state.category = c.id;
         state.limit = PAGE_SIZE;
@@ -692,107 +771,63 @@
     let product = family.find((p) => state.chosen[p.slot] === p.id && state.shown[p.slot]) || family.find((p) => p.id === state.focus) || initial;
     const li = document.createElement('li');
     li.className = 'card';
+    li.innerHTML = `<div class="card-figure"><canvas hidden aria-hidden="true"></canvas><img class="view-front" alt="" loading="lazy" decoding="async"><img class="view-turn" alt="" loading="lazy" decoding="async">
+      <button class="card-open" type="button"></button><span class="card-tag"></span><button class="btn btn-solid card-try" type="button"></button></div>
+      <h3></h3><p class="card-sub"><span></span><span></span></p><div class="card-dots"></div>`;
+    const q = (sel) => li.querySelector(sel);
+    const [figure, canvas, front, turn, open, tag, tryBtn, name, sub, dots] =
+      ['.card-figure', 'canvas', '.view-front', '.view-turn', '.card-open', '.card-tag', '.card-try', 'h3', '.card-sub', '.card-dots'].map(q);
 
-    const figure = document.createElement('div');
-    figure.className = 'card-figure';
-    const canvas = document.createElement('canvas');
-    canvas.setAttribute('aria-hidden', 'true');
-    const front = document.createElement('img');
-    front.className = 'view-front';
-    front.alt = '';
-    const turn = document.createElement('img');
-    turn.className = 'view-turn';
-    turn.alt = '';
-    const tag = document.createElement('span');
-    tag.className = 'card-tag';
-    const tryBtn = document.createElement('button');
-    tryBtn.type = 'button';
-    tryBtn.className = 'btn btn-ink btn-sm card-try';
-    figure.append(canvas, front, turn, tag, tryBtn);
-
-    const line = document.createElement('p');
-    line.className = 'card-line';
-    const name = document.createElement('h3');
-    const sub = document.createElement('p');
-    sub.className = 'card-sub';
-    const colour = document.createElement('span');
-    const price = document.createElement('span');
-    price.className = 'card-price';
-    sub.append(colour, price);
-    const dots = document.createElement('div');
-    dots.className = 'card-dots';
-
-    function paint(loadImages) {
+    function paint() {
       const worn = state.chosen[product.slot] === product.id && state.shown[product.slot];
-      li.classList.toggle('is-worn', worn);
-      line.textContent = product.line;
+      figure.style.setProperty('--tint', css(field(product), 5));
       name.textContent = product.style || product.name;
-      colour.textContent = product.colorName || product.material;
-      price.textContent = money.format(product.price);
-      const label = worn ? 'In your mirror' : product.tag;
-      tag.hidden = !label;
-      tag.textContent = label || '';
-      tag.classList.toggle('is-worn', worn);
-      tryBtn.textContent = worn ? 'In your mirror ✓' : 'Try it on';
-      tryBtn.title = worn ? 'Take it off' : '';
-      tryBtn.setAttribute('aria-label', worn ? `${product.name}, in your mirror. Take it off` : `Try ${product.name} on in the mirror`);
-      tryBtn.dataset.id = product.id;
-      tryBtn.onclick = (e) => {
-        e.stopPropagation();
-        wear(product, !worn);
-        document.querySelector(`.card-try[data-id="${product.id}"]`)?.focus();
-      };
-      figure.onclick = () => {
+      sub.children[0].textContent = product.colorName || product.material;
+      sub.children[1].textContent = money.format(product.price);
+      tag.textContent = worn ? 'Wearing now' : product.tag || '';
+      open.setAttribute('aria-label', `See ${product.name}, ${product.colorName || ''}`);
+      open.onclick = () => {
         state.focus = product.id;
         update();
-        $('studio').scrollIntoView({ behavior: 'smooth' });
+        $('piece').scrollIntoView({ behavior: 'smooth' });
       };
+      tryBtn.textContent = worn ? 'Take off' : 'Put on';
+      tryBtn.setAttribute('aria-label', worn ? `Take ${product.name} off` : `Put ${product.name} on in the mirror`);
+      tryBtn.dataset.id = product.id;
+      tryBtn.onclick = () => {
+        wear(product, !worn);
+        if (!worn) $('studio').scrollIntoView({ behavior: 'smooth' });
+        else document.querySelector(`.card-try[data-id="${product.id}"]`)?.focus();
+      };
+      setPhoto(front, canvas, product, 'front');
+      if (product.slot === 'top') setPhoto(turn, null, product, 'turn').then((ok) => front.classList.toggle('has-alt', ok));
+      else turn.hidden = true;
       for (const d of dots.querySelectorAll('button')) d.setAttribute('aria-current', String(d.dataset.id === product.id));
-      if (loadImages) loadImgs();
-    }
-
-    function loadImgs() {
-      front.classList.remove('is-on');
-      turn.classList.remove('is-on');
-      figure.classList.remove('has-render');
-      renderProduct(canvas, product);
-      if (product.slot !== 'top' || product.category === 'yours') return;
-      setRender(front, product, 'front', false, (ok) => {
-        if (!ok) return;
-        figure.classList.add('has-render');
-        setRender(turn, product, 'turn', false, (ok2) => {
-          front.classList.toggle('has-alt', ok2);
-          turn.classList.remove('is-on');
-        });
-      });
     }
 
     if (family.length > 1) {
-      for (const v of family.slice(0, 6)) {
+      for (const v of family.slice(0, 7)) {
         const d = document.createElement('button');
         d.type = 'button';
-        d.style.background = swatchFill(v);
+        const dot = document.createElement('i');
+        dot.style.background = swatchFill(v);
+        d.append(dot);
         d.dataset.id = v.id;
-        d.setAttribute('aria-label', `${v.colorName || v.name}`);
+        d.setAttribute('aria-label', v.colorName || v.name);
         d.title = v.colorName || v.name;
         d.addEventListener('click', () => {
           product = v;
-          paint(true);
+          paint();
         });
         dots.append(d);
       }
-      if (family.length > 6) {
+      if (family.length > 7) {
         const more = document.createElement('small');
-        more.textContent = `+${family.length - 6}`;
+        more.textContent = `+${family.length - 7}`;
         dots.append(more);
       }
     }
-
-    li.append(figure, line, name, sub, dots);
-    paint(false);
-    // The flat drawing shows at once; the 3D render replaces it near the screen.
-    requestAnimationFrame(() => renderProduct(canvas, product));
-    lazy(li, () => loadImgs());
+    paint();
     return li;
   }
 
@@ -811,9 +846,6 @@
     const rest = list.length - visible.length;
     more.hidden = rest <= 0;
     more.textContent = `Show ${Math.min(rest, PAGE_SIZE)} more`;
-
-    const worn = wornProducts();
-    $('now-list').textContent = worn.length ? worn.map((p) => p.name).join(' · ') : 'Nothing yet';
   }
 
   $('search').addEventListener('input', (e) => {
@@ -845,21 +877,18 @@
     syncMirror();
     renderLayers();
     renderPiece();
+    renderRail();
     renderCollection();
+    if (patternSeen) renderPattern();
   }
 
+  let patternSeen = false;
   update();
   syncFit();
   renderMeasure();
-  renderTiles();
-
-  // Thumbnails are canvases sized from CSS, so redraw when the layout changes.
-  let resizeTimer;
-  window.addEventListener('resize', () => {
-    clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(() => {
-      renderProduct($('piece-canvas'), byId(state.focus));
-    }, 150);
+  lazy($('pattern-canvas'), () => {
+    patternSeen = true;
+    renderPattern();
   });
-  document.fonts?.ready.then(() => renderPiece());
+
 })((window.Level = window.Level || {}));

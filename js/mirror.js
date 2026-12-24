@@ -97,16 +97,18 @@
     lw: [-0.262, 0.92, 0.05], rw: [0.262, 0.92, 0.05],
     lhand: [-0.26, 0.84, 0.075], rhand: [0.26, 0.84, 0.075],
     lh: [-0.106, 0.975, 0], rh: [0.106, 0.975, 0],
-    eyeL: [-0.032, 1.672, 0.115], eyeR: [0.032, 1.672, 0.115],
-    earL: [-0.078, 1.652, 0.02], earR: [0.078, 1.652, 0.02],
+    eyeL: [-0.0287, 1.662, 0.118], eyeR: [0.0287, 1.662, 0.118],
+    earL: [-0.0716, 1.649, 0.029], earR: [0.0716, 1.649, 0.029],
   };
 
-  /** The idle figure, turned by `yaw` and laid out in canvas pixels. */
-  function demoBody(W, H, t, yaw, animate, right) {
-    const wide = right ?? W / H > 0.95;
-    const k = Math.min(H * 0.8, W / (wide ? 1.5 : 0.95));
-    const cx = wide ? W * 0.66 : W * 0.5;
-    const shoulderY = H * 0.31;
+  /**
+   * The idle figure, turned by `yaw` and laid out in canvas pixels.
+   * at: scale (canvas heights per metre), x and y of the shoulders (0 to 1).
+   */
+  function demoBody(W, H, t, yaw, animate, at = { scale: 0.62, x: 0.5, y: 0.34 }) {
+    const k = Math.min(H * at.scale, W / 0.72);
+    const cx = W * at.x;
+    const shoulderY = H * at.y;
     const pts = {};
     for (const [name, [x, y, z]] of Object.entries(SKELETON)) pts[name] = { x, y, z };
 
@@ -178,10 +180,11 @@
       this.zCal = 0.05; // depth sign calibration, see _body3d
       this.backFacing = false;
       this.faceMissing = 0;
-      this.settings = { model: 'full', outline: true, light: true, predict: true };
+      this.settings = { model: 'full', cover: true, outline: true, light: true, predict: true };
       this.mask = null; // low-res person mask, see _readMask
       this.layer = document.createElement('canvas'); // garment, before masking
       this.lightTick = 0;
+      this.cover = 1; // see _coverWidth
       this.measure = null; // { until, samples, done }
       this.onMeasure = null;
       this.kPx = 0; // pixels per metre
@@ -191,7 +194,8 @@
       this.message = '';
 
       // Idle figure: turns slowly; drag to turn it yourself.
-      this.yaw = 0.5;
+      this.yaw = 0.4;
+      this.idleLayout = undefined;
       this.lastNow = 0;
       this.lastDrag = -1e9;
       this.drag = null;
@@ -204,7 +208,7 @@
         Level.Wear3D.load()
           .then(() => {
             this.wear = new Level.Wear3D();
-            this.wear.setProduct(this.layers.top);
+            this.setLayers(this.layers);
             this.wearState = 'ready';
           })
           .catch((err) => {
@@ -227,6 +231,7 @@
     setLayers(layers) {
       this.layers = layers;
       this.wear?.setProduct(layers.top);
+      this.wear?.setExtras(layers);
     }
 
     setFit(fit) {
@@ -419,7 +424,7 @@
         }
       }
       // Grow by a few cells (a max filter), then keep a running average.
-      const grow = 3;
+      const grow = 6;
       const tmp = new Float32Array(mw * mh);
       for (let y = 0; y < mh; y++) {
         for (let x = 0; x < mw; x++) {
@@ -456,6 +461,47 @@
       this.mask = { w: mw, h: mh, values, raw: grid, canvas: c };
     }
 
+    /**
+     * How much wider than the fitted garment you are in what you have on now,
+     * read from the person mask at the waist. Eases towards each new reading.
+     */
+    _coverWidth(body) {
+      const M = this.mask;
+      const v = this.view;
+      if (!this.settings.cover || !M || !v || !body.hipsSeen) return (this.cover = 1);
+      const cx = (a, b) => (body[a].x + body[b].x) / 2;
+      const cy = (a, b) => (body[a].y + body[b].y) / 2;
+      const S = Math.hypot(body.ls.x - body.rs.x, body.ls.y - body.rs.y, body.ls.z - body.rs.z);
+      const flat = Math.abs(body.ls.x - body.rs.x) / S;
+      // Only when square to the camera, with both arms clear of the waist.
+      if (flat < 0.9) return this.cover;
+      const at = (x, y) => {
+        const mx = Math.floor(((v.W - x - v.ox) / v.dw) * M.w);
+        const my = Math.floor(((y - v.oy) / v.dh) * M.h);
+        return mx >= 0 && my >= 0 && mx < M.w && my < M.h ? M.raw[my * M.w + mx] : 0;
+      };
+      const seen = [];
+      for (const t of [0.45, 0.55, 0.65]) {
+        const y = cy('ls', 'rs') + (cy('lh', 'rh') - cy('ls', 'rs')) * t;
+        const x = cx('ls', 'rs') + (cx('lh', 'rh') - cx('ls', 'rs')) * t;
+        if (at(x, y) < 0.5) continue;
+        const reach = [-1, 1].map((d) => {
+          let r = 0;
+          while (r < S && at(x + d * r, y) > 0.5) r += S / 60;
+          return r;
+        });
+        const w = (reach[0] + reach[1]) / S;
+        // Wider than this and an arm has been counted in.
+        if (w < 1.16 && Math.abs(reach[0] - reach[1]) < S * 0.2) seen.push(w);
+      }
+      if (seen.length) {
+        seen.sort((a, b) => a - b);
+        const want = Math.min(1.24, Math.max(1, seen[seen.length >> 1] / 0.9));
+        this.cover += (want - this.cover) * 0.06;
+      }
+      return this.cover;
+    }
+
     /** Draw the 3D garment, clipped to the (grown) person outline if there is one. */
     _drawGarment(ctx, gl, W, H, ox, oy, dw, dh) {
       if (!this.settings.outline || !this.mask) {
@@ -470,14 +516,21 @@
       const lc = L.getContext('2d');
       lc.globalCompositeOperation = 'source-over';
       lc.clearRect(0, 0, W, H);
-      lc.drawImage(gl, 0, 0, W, H);
-      lc.globalCompositeOperation = 'destination-in';
       lc.save();
       lc.filter = `blur(${Math.max(2, Math.round(W / 300))}px)`;
       lc.translate(W, 0);
       lc.scale(-1, 1);
       lc.drawImage(this.mask.canvas, ox, oy, dw, dh);
       lc.restore();
+      // Hats and glasses may stick out past your outline.
+      const b = this.body3d;
+      if (b?.earL && (this.layers.hat || this.layers.eyewear)) {
+        const y = (b.earL.y + b.earR.y) / 2;
+        const r = Math.hypot(b.ls.x - (b.lh.x), b.ls.y - b.lh.y) * 0.62;
+        lc.fillRect((b.earL.x + b.earR.x) / 2 - r, y - r, r * 2, r * 1.15);
+      }
+      lc.globalCompositeOperation = 'source-in';
+      lc.drawImage(gl, 0, 0, W, H);
       lc.globalCompositeOperation = 'source-over';
       ctx.drawImage(L, 0, 0);
     }
@@ -567,25 +620,9 @@
       if (this.wear) {
         const dt = Math.min(100, now - (this.lastNow || now));
         if (!this.drag && now - this.lastDrag > 2500 && !reducedMotion.matches) this.yaw += dt * 0.00045;
-        const body = demoBody(W, H, now / 1000, this.yaw, !reducedMotion.matches, this.canvas.clientWidth > 700 || W / H > 0.95);
-        // A soft shadow on the backdrop behind the figure.
-        const sh = body.rs.x - body.ls.x;
-        const cx = (body.ls.x + body.rs.x) / 2 + W * 0.035;
-        const cy = (body.ls.y + body.lh.y) / 2 + H * 0.05;
-        const rx = Math.max(Math.abs(sh), (body.ls.y - body.lh.y) * -0.7) * 1.1;
-        const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, rx * 1.6);
-        g.addColorStop(0, 'rgba(60, 45, 30, 0.16)');
-        g.addColorStop(1, 'rgba(60, 45, 30, 0)');
-        ctx.fillStyle = g;
-        ctx.save();
-        ctx.translate(cx, cy);
-        ctx.scale(1, 1.7);
-        ctx.translate(-cx, -cy);
-        ctx.fillRect(cx - rx * 1.7, cy - rx * 1.7, rx * 3.4, rx * 3.4);
-        ctx.restore();
+        const body = demoBody(W, H, now / 1000, this.yaw, !reducedMotion.matches, this.idleLayout);
         const gl = this.wear.render(body, W, H, { mannequin: true, fit: this.fit, time: now });
         if (gl) ctx.drawImage(gl, 0, 0, W, H);
-        this._drawHead(ctx, body);
         return;
       }
 
@@ -690,9 +727,13 @@
         raw[`${side}w`] = w;
         if (vis(LM[`${side}index`]) > 0.3) raw[`${side}hand`] = avg(P(LM[`${side}index`]), P(LM[`${side}pinky`]));
       }
-      if (vis(LM.earL) > 0.5 && vis(LM.earR) > 0.5) {
+      if (Math.max(vis(LM.earL), vis(LM.earR)) > 0.5 && Math.min(vis(LM.earL), vis(LM.earR)) > 0.15) {
         raw.earL = P(LM.earL);
         raw.earR = P(LM.earR);
+      }
+      if (raw.earL && vis(LM.eyeL) > 0.5 && vis(LM.eyeR) > 0.5) {
+        raw.eyeL = P(LM.eyeL);
+        raw.eyeR = P(LM.eyeR);
       }
 
       if (away) {
@@ -702,7 +743,7 @@
         const ux = (raw.ls.x + raw.rs.x - raw.lh.x - raw.rh.x) / 2;
         const uy = -(raw.ls.y + raw.rs.y - raw.lh.y - raw.rh.y) / 2;
         if (sx * uy - sy * ux > 0) {
-          for (const [a, b] of [['ls', 'rs'], ['le', 're'], ['lw', 'rw'], ['lhand', 'rhand'], ['lh', 'rh'], ['earL', 'earR']]) {
+          for (const [a, b] of [['ls', 'rs'], ['le', 're'], ['lw', 'rw'], ['lhand', 'rhand'], ['lh', 'rh'], ['earL', 'earR'], ['eyeL', 'eyeR']]) {
             [raw[a], raw[b]] = [raw[b], raw[a]];
           }
         }
@@ -849,12 +890,16 @@
 
       const { top } = this.layers;
       let gl = null;
-      if (top && shoulders) {
-        gl = this.wear && this.body3d ? this.wear.render(this.body3d, W, H, { fit: this.fit, time: now }) : null;
-        if (gl) this._drawGarment(ctx, gl, W, H, ox, oy, dw, dh);
-        else drawTop(ctx, pose, top, this.fit);
+      if (shoulders && this.wear?.dressed && this.body3d) {
+        const fit = { ...this.fit, width: this.fit.width * this._coverWidth(this.body3d) };
+        gl = this.wear.render(this.body3d, W, H, { fit, time: now });
       }
-      this._drawHead(ctx, pose);
+      if (gl) {
+        this._drawGarment(ctx, gl, W, H, ox, oy, dw, dh);
+      } else if (this.wearState === 'failed') {
+        if (top && shoulders) drawTop(ctx, pose, top, this.fit);
+        this._drawHead(ctx, pose);
+      }
       // The WebGL canvas is only readable until this frame is shown.
       this.onAfterFrame?.(gl, now);
     }
