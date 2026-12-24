@@ -6,9 +6,9 @@ from shoot import engine, area, camera
 
 parts, out, ids = json.load(open(sys.argv[1])), sys.argv[2], sys.argv[3:]
 for pid in ids or parts:
-    if os.path.exists(f'{out}/{pid}-front.webp') and not ids: continue
+    if os.path.exists(f'{out}/{pid}-front.webp'): continue
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    sc = engine(720, 720, 64, world=.3)
+    sc = engine(720, 720, 28, world=.3)
     root = bpy.data.objects.new('r', None); bpy.context.collection.objects.link(root)
     pts = []
     for i, q in enumerate(parts[pid]['parts']):

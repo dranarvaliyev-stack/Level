@@ -583,7 +583,7 @@
     room.style.setProperty('--field', css(f));
     room.style.setProperty('--field-hi', css(f, 9));
     for (const id of ['piece-name', 'piece-title']) $(id).textContent = product.style || product.name;
-    $('piece-price').textContent = money.format(product.price);
+    $('piece-price').textContent = product.price == null ? 'From your photo' : money.format(product.price);
     $('piece-color').textContent = product.colorName || '';
     $('piece-blurb').textContent = product.blurb;
     $('piece-material').textContent = product.material;

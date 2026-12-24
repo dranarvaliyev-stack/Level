@@ -318,7 +318,7 @@
       }
       if (shrink && (shrink[i] || (grow && grow[i]))) {
         // Stored normals run to 127; shrink is in tenths of a millimetre, grow in cm.
-        const s = shrink[i] / 12700 - (grow ? (grow[i] / 127) * Math.max(0, 1 - shrink[i] / 24) : 0);
+        const s = shrink[i] / 12700 - (grow ? (grow[i] / 127) * Math.max(0, 1 - shrink[i] / 2) : 0);
         x -= piece.n[i3] * s;
         y -= piece.n[i3 + 1] * s;
         z -= piece.n[i3 + 2] * s;
@@ -691,7 +691,7 @@
       if (g) {
         this.scene.add(g.mesh);
         // Pull the hidden body in a little wherever cloth covers it.
-        for (let i = 0; i < sh.length; i++) sh[i] = g.cover[i];
+        for (let i = 0; i < sh.length; i++) sh[i] = g.cover[i] ? Math.max(g.cover[i], 40) : 0;
       }
     }
 

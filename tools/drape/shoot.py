@@ -98,7 +98,7 @@ def area(loc, target, size, energy, col=(1, 1, 1), size_y=None):
 def engine(w, h, spp, transparent=True, world=.26):
     sc = bpy.context.scene
     sc.render.engine = 'CYCLES'; sc.cycles.device = 'CPU'; sc.cycles.samples = spp; sc.cycles.use_denoising = True
-    sc.cycles.max_bounces = 5; sc.cycles.use_adaptive_sampling = True; sc.cycles.adaptive_threshold = .03
+    sc.cycles.max_bounces = 4; sc.cycles.use_adaptive_sampling = True; sc.cycles.adaptive_threshold = .06
     sc.render.resolution_x, sc.render.resolution_y = w, h; sc.render.film_transparent = transparent
     sc.view_settings.view_transform = 'Standard'; sc.render.image_settings.file_format = 'PNG'
     sc.render.image_settings.color_mode = 'RGBA' if transparent else 'RGB'
@@ -128,7 +128,7 @@ if __name__ == '__main__':
         if not todo: continue
         p = plist[pid]; meta, a = load(p['file'])
         bpy.ops.wm.read_factory_settings(use_empty=True)
-        sc = engine(SIZE, SIZE, 40)
+        sc = engine(SIZE, SIZE, 20)
         X = posed(meta, a, J, {'down': .8, 'rest': .2})
         o = garment_object(meta, a, X, cloth_material(p, tex))
         zc = (X[:, 1].min() + X[:, 1].max()) / 200

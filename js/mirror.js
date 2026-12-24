@@ -335,6 +335,9 @@
       this.mode = 'idle';
       this.tracking = 'off';
       this._resetTracking();
+      this.lightGain = 0;
+      this.cover = 1;
+      this.wear?.setLighting(1, null);
       this._emit('Your camera is off.', 'idle');
     }
 

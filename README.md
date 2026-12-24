@@ -1,53 +1,50 @@
 # Level
 
-A live 3D fitting room for the browser. Pick a piece from the collection and it is fitted onto you in a camera mirror as a 3D garment, following your shoulders, arms, hips and head as you move. Turn side-on and you see the side of the shirt; turn around and you see its back.
+A mirror that dresses you. Turn on your camera, pick something off the rail, and it is fitted to your body in 3D as you move and turn around.
 
-![The heritage polo from the front, three-quarter, side and back](assets/turnaround.png)
+![Three mannequins in Level clothes](assets/lookbook.webp)
 
-You can also try on a top from a photo: upload a front-on product shot, pick a cut (polo, T-shirt, shirt, sweater, jacket) and the photo becomes the front of a 3D garment in that cut.
+It is a static site: plain HTML, CSS and JavaScript, with no build step and no server needed. Open `index.html` in Chrome or Edge, or host the folder anywhere with HTTPS (browsers only allow the camera on `https://`, `localhost` or a local file).
 
-It is a static site: plain HTML, CSS and JavaScript, with no build step and no server needed.
+## How the clothes are made
 
-## Run it
+The garments are not drawn. They are cut, sewn and draped, once, by the scripts in `tools/drape`:
 
-Open `index.html` in Chrome or Edge. The page and the camera both work straight from the file, with no server.
+1. **Pattern** (`pattern.py`). Front, back, sleeves and collar are drafted flat, in centimetres.
+2. **Body** (`body.py`). A 182 cm body with a 102 cm chest, built from MakeHuman's CC0 base mesh.
+3. **Sew and drape** (`drape.py`, `solver.c`). A cloth solver joins the seams on the body and lets gravity find the folds: at rest, then with the arms down, out, up, forward and bent.
+4. **Pack** (`export.py`). Each drape becomes one file in `js/data`: the mesh, its bone weights, the change in shape for each pose, baked soft shadow, and the outline of every pattern piece.
+5. **Photograph** (`textures.js`, `shoot.py`, `extras.py`, `scene.py`). The same files are rendered with Blender's Cycles for the product pictures in `assets/shop`.
 
-To publish, host the folder on any static host with HTTPS (GitHub Pages, Netlify, Cloudflare Pages). Browsers only allow camera access on `https://`, `localhost`, or a local file.
-
-## How it works
+In the browser:
 
 | File | Role |
 | --- | --- |
-| `index.html`, `css/styles.css` | Page structure and styling |
 | `js/catalog.js` | The product list. Edit this to change the collection |
-| `js/garments.js` | Draws every piece flat on a canvas: thumbnails, eyewear, hats, and the 2D fallback for tops |
-| `js/wear3d.js` | The 3D garments: builds each top as a mesh (torso, sleeves, collar) from the tracked body every frame, with procedural fabric |
-| `js/shots.js` | Product photography: renders each top with the 3D engine from the front, three-quarter, side and back, for the cards and the product panel |
+| `js/cloth.js` | Paints fabric, stripes, stitching, plackets, buttons, zips and ribs onto the flat pattern pieces, as colour and as relief |
+| `js/extras.js` | Hats and glasses, as 3D models |
+| `js/wear3d.js` | The fitting engine: bends each drape to the tracked skeleton and blends its folds between the simulated poses |
+| `js/mirror.js` | Camera, body tracking, smoothing, the idle mannequin and the live picture |
 | `js/scan.js` | The guided 360° tracking scan and its report |
-| `js/photo.js` | Turns an uploaded garment photo into a texture: keys out the background and crops the torso |
-| `js/mirror.js` | Camera, body tracking, smoothing, the idle 3D mannequin, and the live overlay |
-| `js/app.js` | Search, filters, layer toggles and the rest of the UI |
+| `js/photo.js` | Turns a photo of a garment into the front of a 3D one |
+| `js/shots.js` | Finds product pictures, or renders them for uploaded garments |
+| `js/garments.js` | Flat drawings, used only if 3D can't start |
+| `js/app.js` | The page |
 
-The scripts are plain (non-module) files loaded in that order and share one `window.Level` namespace, which is what lets the page run from a local file.
+## How it follows you
 
-Each piece is drawn procedurally from a pose (shoulders, elbows, wrists, hips, eyes, ears). The mirror passes in tracked landmarks; the catalogue thumbnails and the idle mannequin pass in fixed poses. That means a new product needs only a catalogue entry, not artwork.
+[MediaPipe Pose Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker) finds 33 points on the body, both in the picture and in metres. x and y come from the first, depth from the second.
 
-Body tracking uses [MediaPipe Pose Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker) (the "full" model). Each frame gives 33 landmarks twice over: image positions, which line up with the video, and metric 3D world positions. The mirror takes x and y from the first and depth from the second, scaled to pixels, so every joint has a depth. Which way is "towards the camera" is calibrated from the face (the nose sits in front of the ears) rather than assumed. A One Euro filter smooths each coordinate: steady when you stand still, quick when you move.
+- **Bones.** Shoulders, elbows, wrists and hips place ten bones. Raising an arm lifts the collarbone, as it does on a person.
+- **Folds.** Each arm's direction and bend decide how much of each simulated pose to mix in.
+- **Swing.** Loose cloth lags behind, overshoots a little and settles.
+- **Hidden body.** An invisible body moves inside the garment, so your neck, arms and hands hide the right parts of it and cast shadows on it.
+- **Cover.** The person mask measures how wide you are at the waist in what you have on, and the garment widens to cover it.
+- **Head.** Ears and eyes give the head's turn and nod for hats and glasses.
+- **Light.** The room's brightness and colour are sampled from the camera and applied to the lights.
+- **Back view.** Trackers often report a back view as a mirrored front; with no face in sight, left and right are swapped back.
 
-3D uses [three.js](https://threejs.org). Each top is rebuilt every frame from the body: a torso shell whose cross-sections follow the shoulder and hip lines (so it twists and turns with you), sleeves swept along the arms with a rounded sleeve head, and a collar (crew, polo, shirt or stand). Fabric, stripes, checks, cables, plackets, buttons, zips, pockets, crests and rib trims are painted procedurally from the catalogue entry, with a knit or weave normal map for texture. Invisible occluders for the head, neck, forearms and hands let your arms pass in front of the shirt.
-
-Tracking extras, drawn from how other try-on mirrors work (Snap's 3D garment Lenses, Zeekit/Walmart's body-segmented overlays, the MediaPipe and three.js try-on demos):
-
-- **Body outline clipping.** The tracker also returns a person segmentation mask, and the garment is clipped to your outline, softened at the edge, so it hugs your silhouette instead of floating past it.
-- **Room lighting.** The camera image is sampled every few frames for brightness and colour cast, and the 3D lights follow it, so the shirt sits in the same light as you.
-- **Motion prediction.** The One Euro filter leads by a few milliseconds along each joint's velocity, cutting visible lag when you move quickly.
-- **Back-facing fix.** When you turn your back, the tracker often keeps left and right in their front-facing places; the mirror detects this from the body's orientation and swaps them back.
-- **Accuracy setting.** Fastest, Balanced or Most accurate swaps between MediaPipe's lite, full and heavy models.
-- **Measurements.** "Measure me" collects four seconds of world landmarks and takes the median shoulder width, torso length and arm length, estimates chest and height, and suggests a size. Numbers from a tape measure or a 3D body scan override the estimate. Settings and measurements are kept in the browser's local storage only.
-
-If camera access was already allowed for the site, the mirror opens on its own; adding `#camera` to the URL does the same.
-
-The libraries and model are downloaded from `cdn.jsdelivr.net` and `storage.googleapis.com` on first use, then run in the browser. Camera frames and uploaded photos stay on the page and are never uploaded. If the tracker cannot load, the mirror still opens and centres the piece so it can be placed with the fit sliders; if 3D cannot start, tops are drawn flat instead.
+"Measure me" takes medians over four seconds to suggest a size. Settings and measurements stay in the browser's local storage. The libraries and the tracking model come from `cdn.jsdelivr.net` and `storage.googleapis.com`; camera frames and photos never leave the page. Adding `#camera` to the address opens the mirror straight away.
 
 ## Adding a product
 
@@ -59,16 +56,27 @@ Add an entry to `PRODUCTS` in `js/catalog.js`:
   material: 'Combed cotton', blurb: 'A short description.' }
 ```
 
-- `slot` is `top`, `eyewear` or `hat`. One piece per slot can be worn at a time.
-- `kind` picks the cut: `tee`, `polo`, `rugby`, `long`, `shirt`, `sweater`, `quarterzip`, `jacket`; `square`, `round`, `aviator`; `beanie`, `cap`, `bucket`.
-- `pattern` (tops only) is `stripe`, `pinstripe`, `plaid`, `cable`, `gingham`, `hoop` (rugby hoops) or `chambray`, drawn in `accent`.
-- `emblem` (tops only) is the thread colour of a small embroidered chest crest; `emblemDot` colours its centre.
-- `trim` colours the collar, cuffs and hem rib (for example a rugby shirt's white collar); `tipping` adds two fine stripes to them.
-- `family` groups the colours of one style, and `colorName` names each one: the collection shows one card per style with colour dots, and the product panel shows swatches.
-- `tag` puts a short label such as "New" on the card.
+- `slot` is `top`, `eyewear` or `hat`.
+- `kind` picks the cut: `tee`, `polo`, `rugby`, `long`, `shirt`, `sweater`, `quarterzip`, `jacket` (with `rib: true` for a bomber); `square`, `round`, `aviator`; `beanie`, `cap`, `bucket`.
+- `pattern` is `stripe`, `pinstripe`, `plaid`, `cable`, `gingham`, `hoop` or `chambray`, in `accent`.
+- `trim` colours the collar and cuffs, `tipping` adds fine stripes to them, `emblem` is the thread colour of a small crest.
+- `family` groups the colours of one style, and `colorName` names each.
+
+It can be worn at once. For its pictures, run `textures.js` and then `shoot.py`; until then the page shows a flat drawing.
+
+## Rebuilding the clothes
+
+```sh
+pip install bpy==5.1.2 scipy pillow fast-simplification
+git clone --depth 1 https://github.com/makehumancommunity/makehuman
+export MAKEHUMAN=$PWD/makehuman DRAPE_OUT=/tmp/drape && mkdir -p $DRAPE_OUT
+cd tools/drape
+gcc -O3 -march=native -ffast-math -shared -fPIC solver.c -o $DRAPE_OUT/solver.so -lm
+python drape.py polo && python export.py polo
+```
 
 ## Limits
 
-The catalogue is sample data with placeholder names and prices. Each garment is a parametric model scaled to the tracked body, not a measured or physically simulated fit: it does not drape, fold or swing like cloth.
+The catalogue is sample data with placeholder names and prices. The folds come from a simulation on one body and are carried over to yours, so it shows how a cut hangs, not whether a size fits.
 
-Tracking is single-camera, so depth is estimated. The tracker is strongest facing the camera and side-on; with your back fully to the camera it can confuse left and right. A shirt you are actually wearing is not removed from the image, so a close-fitting layer underneath looks best. Uploaded photos supply the front only: the sides, back and sleeves take the photo's average colour.
+One camera has to guess at depth, and it sees least when your back is turned. What you are wearing is covered, not removed, so close-fitting clothes work best underneath. An uploaded photo supplies the front only; the rest takes its colour.

@@ -28,7 +28,7 @@ for pid, x, y, yaw, mix in CAST:
     g = garment_object(meta, a, X, cloth_material(p, tex), pid)
     b = dict(ba); b['rest'] = ba['rest'] - N * (a['cover'][:, None] / 100.)
     leg = (ba['W'][:, bm['bones'].index('pelvis')] > .5) & (ba['rest'][:, 1] < 102)
-    b['rest'] = b['rest'] + N * (leg * .9 * np.clip(1 - a['cover'] / 24., 0, 1))[:, None]
+    b['rest'] = b['rest'] + N * (leg * .9 * np.clip(1 - a['cover'] / 2., 0, 1))[:, None]
     V = posed(bm, b, J, mix)
     me = bpy.data.meshes.new('b'); me.from_pydata((V[:, [0, 2, 1]] * [1, -1, 1] * .01).tolist(), [], F.tolist()); me.update()
     me.polygons.foreach_set('use_smooth', [True] * len(F)); me.materials.append(form); me.materials.append(trousers)
