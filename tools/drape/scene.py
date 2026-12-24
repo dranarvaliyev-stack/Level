@@ -18,7 +18,7 @@ plist = {p['id']: p for p in json.load(open(f'{tex}/list.json'))}
 J = DR.Body().J
 bpy.ops.wm.read_factory_settings(use_empty=True)
 sc = engine(int(2200 * k), int(1100 * k), spp, transparent=False, world=.2)
-sc.render.threads = 1
+sc.render.threads = 4
 form = plain('form', (.42, .39, .35), .5, .1); trousers = plain('trousers', (.028, .034, .042), .9, .3)
 bm, ba = load('body')
 F = ba['t'].reshape(-1, 3).astype(int); N = ba['n'].reshape(-1, 3) / 127.
