@@ -36,6 +36,27 @@
     return { pos, col, idx };
   }
 
+  /** A filled disc: one centre point, then rings out to the edge. */
+  function disc(rings, cols, at, color) {
+    const c = at(0, 0);
+    const pos = [...c];
+    const col = [...color(c)];
+    const idx = [];
+    for (let r = 1; r <= rings; r++) {
+      for (let i = 0; i < cols; i++) {
+        const p = at(r / rings, i / cols);
+        pos.push(...p);
+        col.push(...color(p));
+      }
+    }
+    const v = (r, i) => 1 + (r - 1) * cols + (i % cols);
+    for (let i = 0; i < cols; i++) {
+      idx.push(0, v(1, i), v(1, i + 1));
+      for (let r = 1; r < rings; r++) idx.push(v(r, i), v(r + 1, i), v(r, i + 1), v(r, i + 1), v(r + 1, i), v(r + 1, i + 1));
+    }
+    return { pos, col, idx };
+  }
+
   /** Sweep a rounded-rectangle section along `pts`; `out` gives each point's width direction. */
   function sweep(pts, out, hw, hd, color, closed) {
     const k = 14;
@@ -99,12 +120,13 @@
       const out = (i) => { const a = pts[(i + n - 1) % n], b = pts[(i + 1) % n]; let o = [b[1] - a[1], -(b[0] - a[0]), 0]; const l = Math.hypot(o[0], o[1]); o = o.map((v) => v / l); return (pts[i][0] - c[0]) * o[0] + (pts[i][1] - c[1]) * o[1] < 0 ? o.map((v) => -v) : o; };
       parts.push({ ...sweep(pts, out, rim, deep, frame, true), mat });
       // Lens: darker at the top, like a gradient tint.
+      const tint = (q) => mix(lens, lens.map((v) => v * 0.35), Math.min(1, Math.max(0, (q[1] - EYE_Y + 2.4) / 4.4)));
       parts.push({
-        ...surface(8, n, (r, u) => {
+        ...disc(8, n, (r, u) => {
           const q = pts[Math.round(u * n) % n];
           const X = c[0] + (q[0] - c[0]) * r;
           return [X, c[1] + (q[1] - c[1]) * r, wrap(X) + 0.16 * (1 - r * r)];
-        }, (q) => mix(lens, lens.map((v) => v * 0.35), Math.min(1, Math.max(0, (q[1] - EYE_Y + 2.4) / 4.4))), true),
+        }, tint),
         mat: { rough: 0.05, metal: 0, coat: 1, opacity: clear ? 0.6 : 0.84 },
       });
       // Temple, over the ear.
