@@ -693,6 +693,15 @@
         // Pull the hidden body in a little wherever cloth covers it.
         for (let i = 0; i < sh.length; i++) sh[i] = g.cover[i] ? Math.max(g.cover[i], 40) : 0;
       }
+      // Over the camera the unseen neck is slimmer still, because yours won't
+      // sit exactly where this one does and must not bite into the collar.
+      const slim = (this.body.slim = Uint8Array.from(sh));
+      const neck = ['neck', 'chest', 'head'].map((b) => BODY.meta.bones.indexOf(b));
+      for (let i = 0; i < slim.length; i++) {
+        const y = BODY.rest[i * 3 + 1];
+        if (y < 145 || y > 166 || Math.abs(BODY.rest[i * 3]) > 10 || !neck.includes(BODY.bi[i * 4])) continue;
+        slim[i] = Math.max(slim[i], 170 * smooth(145, 150, y) * (1 - smooth(160, 166, y)));
+      }
     }
 
     /** Loose cloth lags behind the body, overshoots a little and settles. */
@@ -791,7 +800,7 @@
       const bare = solve(body, {});
       if (!bare) return null;
       const B = this.body;
-      skin(B, bare.M, null, B.P, B.shrink, mannequin ? B.trouser : null);
+      skin(B, bare.M, null, B.P, mannequin ? B.shrink : B.slim || B.shrink, mannequin ? B.trouser : null);
       B.mesh.visible = !opts.hollow;
       B.mesh.material = mannequin ? this.form : this.ghost;
       if (mannequin) normalsOf(B.P, B.tri, B.triCount, B.N);
