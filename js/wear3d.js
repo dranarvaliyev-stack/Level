@@ -1,998 +1,510 @@
 (function (Level) {
   'use strict';
 
-  // 3D garments for the mirror.
+  // The fitting engine.
   //
-  // Each top is a real 3D mesh (a torso shell, two sleeves and a collar) that is
-  // rebuilt every frame from the tracked body: shoulders, elbows, wrists and
-  // hips, each with a depth. Because the mesh has a front, sides and a back,
-  // turning side-on shows the side of the shirt, and turning away shows its
-  // back. Fabric, pattern and trims are painted procedurally from the
-  // catalogue entry, or from a photo the visitor uploads.
+  // Each top was sewn from flat pattern pieces and draped over a body with a
+  // cloth simulation, in six arm poses (tools/drape). Here that drape is bent
+  // to the tracked skeleton: bones carry the cloth, and as the arms move the
+  // folds blend between the simulated poses, so a raised arm really pulls the
+  // hem up and a bent elbow really creases the sleeve. A body of the same shape
+  // moves underneath, unseen, so your neck, arms and hands hide what they should.
   //
-  // Three.js is loaded on demand from a CDN. If it can't load, the mirror falls
-  // back to the flat 2D drawing in garments.js.
+  // Three.js and the garment files load on demand. If they can't, the mirror
+  // falls back to the flat drawing in garments.js.
 
   const THREE_URL = 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js';
+  const DATA_URL = new URL('data/', document.currentScript?.src || document.baseURI).href;
   let T = null;
   let loading = null;
 
-  function loadThree() {
-    loading ??= import(THREE_URL).then((m) => {
+  const files = new Map();
+  /** Load one packed file from js/data (a plain script, so it works offline too). */
+  function loadData(name) {
+    if (!files.has(name)) {
+      const job = new Promise((resolve, reject) => {
+        const el = document.createElement('script');
+        el.src = `${DATA_URL}${name}.js`;
+        el.onload = () => {
+          const raw = Level.drape?.[name];
+          if (!raw) return reject(new Error(`${name} is empty`));
+          const bin = atob(raw.data);
+          const bytes = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+          raw.data = null;
+          const Types = { i16: Int16Array, u16: Uint16Array, u8: Uint8Array, i8: Int8Array, f32: Float32Array };
+          const a = {};
+          for (const [k, [t, off, n]] of Object.entries(raw.meta.arrays)) a[k] = new Types[t](bytes.buffer, off, n);
+          const rest = new Float32Array(raw.meta.points * 3);
+          for (let i = 0; i < rest.length; i++) rest[i] = a.p[i] / raw.meta.pos + (i % 3 === 1 ? 100 : 0);
+          resolve({ name, meta: raw.meta, ...a, rest });
+        };
+        el.onerror = () => reject(new Error(`Could not load ${name}`));
+        document.head.append(el);
+      });
+      job.catch(() => files.delete(name));
+      files.set(name, job);
+    }
+    return files.get(name);
+  }
+
+  let BODY = null;
+  function load() {
+    loading ??= Promise.all([import(THREE_URL), loadData('body')]).then(([m, body]) => {
       T = m;
+      BODY = body;
+      setupRig();
       return m;
     });
+    loading.catch(() => (loading = null));
     return loading;
   }
 
-  /* ---------------------------------------------------------------- vectors */
+  const fileFor = (p) => (p.kind === 'jacket' && p.rib ? 'bomber' : p.kind);
 
-  const V = (x = 0, y = 0, z = 0) => ({ x, y, z });
-  const add = (a, b) => V(a.x + b.x, a.y + b.y, a.z + b.z);
-  const sub = (a, b) => V(a.x - b.x, a.y - b.y, a.z - b.z);
-  const mul = (a, k) => V(a.x * k, a.y * k, a.z * k);
-  const dot = (a, b) => a.x * b.x + a.y * b.y + a.z * b.z;
-  const cross = (a, b) => V(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
-  const len = (a) => Math.hypot(a.x, a.y, a.z);
-  const norm = (a, fb = V(0, 1, 0)) => {
-    const l = len(a);
-    return l > 1e-9 ? mul(a, 1 / l) : fb;
-  };
-  const lerp = (a, b, t) => V(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t);
-  const mid = (a, b) => lerp(a, b, 0.5);
-  const dist = (a, b) => len(sub(a, b));
+  /* --------------------------------------------------------------- maths */
+
   const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
   const smooth = (e0, e1, x) => {
     const t = clamp((x - e0) / (e1 - e0), 0, 1);
     return t * t * (3 - 2 * t);
   };
-  /** `a` with its component along unit `n` removed, normalised. */
-  const ortho = (a, n, fb) => norm(sub(a, mul(n, dot(a, n))), fb);
+  const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+  const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+  const mul = (a, k) => [a[0] * k, a[1] * k, a[2] * k];
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const len = (a) => Math.hypot(a[0], a[1], a[2]);
+  const unit = (a, fb = [0, 1, 0]) => {
+    const l = len(a);
+    return l > 1e-9 ? mul(a, 1 / l) : fb;
+  };
+  const mid = (a, b) => mul(add(a, b), 0.5);
+  /** `a` with its part along unit `n` removed, normalised. */
+  const across = (a, n, fb) => unit(sub(a, mul(n, dot(a, n))), fb);
 
-  /** Smooth interpolation through [x, y] keys. */
-  function keyed(keys, x) {
-    if (x <= keys[0][0]) return keys[0][1];
-    for (let i = 1; i < keys.length; i++) {
-      if (x <= keys[i][0]) {
-        const [x0, y0] = keys[i - 1];
-        const [x1, y1] = keys[i];
-        return y0 + (y1 - y0) * smooth(x0, x1, x);
-      }
-    }
-    return keys[keys.length - 1][1];
-  }
+  // 3×3 matrices, row-major.
+  const mm = (a, b) => {
+    const o = new Array(9);
+    for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) o[r * 3 + c] = a[r * 3] * b[c] + a[r * 3 + 1] * b[3 + c] + a[r * 3 + 2] * b[6 + c];
+    return o;
+  };
+  const mv = (m, v) => [m[0] * v[0] + m[1] * v[1] + m[2] * v[2], m[3] * v[0] + m[4] * v[1] + m[5] * v[2], m[6] * v[0] + m[7] * v[1] + m[8] * v[2]];
+  const cols = (x, y, z) => [x[0], y[0], z[0], x[1], y[1], z[1], x[2], y[2], z[2]];
+  const tr = (m) => [m[0], m[3], m[6], m[1], m[4], m[7], m[2], m[5], m[8]];
+  const diag = (x, y, z) => [x, 0, 0, 0, y, 0, 0, 0, z];
+  const axisRot = (axis, ang) => {
+    const [x, y, z] = axis;
+    const c = Math.cos(ang);
+    const s = Math.sin(ang);
+    const t = 1 - c;
+    return [t * x * x + c, t * x * y - s * z, t * x * z + s * y, t * x * y + s * z, t * y * y + c, t * y * z - s * x, t * x * z - s * y, t * y * z + s * x, t * z * z + c];
+  };
+  /** The smallest turn that takes unit `a` to unit `b`. */
+  const turnTo = (a, b) => {
+    const d = dot(a, b);
+    const x = cross(a, b);
+    const l = len(x);
+    if (l < 1e-6) return d > 0 ? diag(1, 1, 1) : axisRot([0, 0, 1], Math.PI);
+    return axisRot(mul(x, 1 / l), Math.atan2(l, d));
+  };
+  /** Scale by `k` along unit `n` and by `r` across it. */
+  const stretch = (n, k, r) => {
+    const d = k - r;
+    return [r + d * n[0] * n[0], d * n[0] * n[1], d * n[0] * n[2], d * n[1] * n[0], r + d * n[1] * n[1], d * n[1] * n[2], d * n[2] * n[0], d * n[2] * n[1], r + d * n[2] * n[2]];
+  };
+  /** An affine map (12 numbers) with linear part `A` that takes `from` to `to`. */
+  const affine = (A, from, to) => {
+    const q = mv(A, from);
+    return [A[0], A[1], A[2], to[0] - q[0], A[3], A[4], A[5], to[1] - q[1], A[6], A[7], A[8], to[2] - q[2]];
+  };
+  const mixA = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+  const apply = (m, p) => [m[0] * p[0] + m[1] * p[1] + m[2] * p[2] + m[3], m[4] * p[0] + m[5] * p[1] + m[6] * p[2] + m[7], m[8] * p[0] + m[9] * p[1] + m[10] * p[2] + m[11]];
 
-  /* ----------------------------------------------------------------- colour */
+  /* ----------------------------------------------------------- skeleton */
 
-  function hexToRgb(hex) {
-    const n = parseInt(hex.slice(1), 16);
-    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
-  }
-  function shade(hex, amt) {
-    const target = amt > 0 ? 255 : 0;
-    const k = Math.min(1, Math.abs(amt));
-    const [r, g, b] = hexToRgb(hex).map((v) => Math.round(v + (target - v) * k));
-    return `#${((1 << 24) | (r << 16) | (g << 8) | b).toString(16).slice(1)}`;
-  }
-  function luminance(hex) {
-    const [r, g, b] = hexToRgb(hex);
-    return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
-  }
-
-  function rng(seed) {
-    let s = seed >>> 0;
-    return () => {
-      s = (s + 0x6d2b79f5) >>> 0;
-      let t = s;
-      t = Math.imul(t ^ (t >>> 15), t | 1);
-      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  let RIG = null;
+  function setupRig() {
+    const J = BODY.meta.joints;
+    const S = mid(J.shL, J.shR);
+    const Hp = mid(J.hipL, J.hipR);
+    // Ear height, from the widest part of the head.
+    RIG = {
+      J, S, Hp,
+      ears: [0, J.head[1] + 4.5, J.head[2] - 1.2],
+      width: J.shL[0] - J.shR[0],
+      hip: J.hipL[0] - J.hipR[0],
+      torso: len(sub(S, Hp)),
+      up: { L: sub(J.elL, J.shL), R: sub(J.elR, J.shR) },
+      fo: { L: sub(J.wrL, J.elL), R: sub(J.wrR, J.elR) },
+      dirs: BODY.meta.dirs,
     };
   }
 
-  /* ------------------------------------------------------------------- cuts */
-
-  // Lengths are in shoulder widths (sw) or fractions of the torso.
-  // hem: how far below the hips the hem falls, as a fraction of the torso.
-  const CUTS = {
-    tee: { sleeve: 'short', sleeveLen: 0.52, hem: 0.12, bulk: 1, neck: 'crew', dip: 0.09, cuff: null, knit: 'jersey' },
-    polo: { sleeve: 'short', sleeveLen: 0.5, hem: 0.12, bulk: 1.02, neck: 'polo', dip: 0.05, cuff: 'rib', placket: 0.42, buttons: 2, knit: 'pique' },
-    long: { sleeve: 'long', hem: 0.16, bulk: 1, neck: 'crew', dip: 0.09, cuff: 'rib', knit: 'jersey' },
-    rugby: { sleeve: 'long', hem: 0.16, bulk: 1.07, neck: 'polo', dip: 0.05, cuff: 'rib', placket: 0.4, buttons: 3, knit: 'jersey' },
-    shirt: { sleeve: 'long', hem: 0.2, bulk: 1.04, neck: 'shirt', dip: 0.07, cuff: 'shirt', placket: 'full', buttons: 7, knit: 'weave' },
-    sweater: { sleeve: 'long', hem: 0.12, bulk: 1.08, neck: 'crew', dip: 0.07, cuff: 'rib', hemRib: true, knit: 'knit' },
-    quarterzip: { sleeve: 'long', hem: 0.12, bulk: 1.08, neck: 'stand', dip: 0.03, cuff: 'rib', hemRib: true, zip: 0.5, knit: 'knit' },
-    jacket: { sleeve: 'long', hem: 0.22, bulk: 1.14, neck: 'stand', dip: 0.03, cuff: 'plain', zip: 'full', knit: 'twill' },
-  };
-
-  function cutFor(product) {
-    const cut = { ...(CUTS[product.kind] || CUTS.tee) };
-    if (product.rib) {
-      cut.hemRib = true;
-      cut.cuff = 'rib';
-    }
-    if (/fleece/i.test(product.material || '')) cut.knit = 'fleece';
-    if (product.knit) cut.knit = product.knit;
-    return cut;
-  }
-
-  // Nominal proportions used to lay out textures (in shoulder widths).
-  const NOMINAL_TORSO = 1.36;
-  const CAP_LEN = 0.3;
-  const CIRCUMFERENCE = 2.8;
-  const STITCH = 0.05; // one tile of the knit normal map
-
-  /* ----------------------------------------------------------- body frame */
-
-  // Grid sizes.
-  const NCAP = 9;
-  const NBODY = 44;
-  const NU = 88;
-  const SLEEVE_COLS = 36;
-  const SLEEVE_HEAD = 0.13;
+  const FLEX_REST = 0.12;
 
   /**
-   * Build the torso frame from body points. Input points are canvas pixels with
-   * y down and z towards the viewer; the scene uses y up.
+   * Bone maps from the fitting body (cm) to the canvas (px, y up, z to the
+   * viewer) for a tracked body. The mirror shows a reflection, so these flip
+   * handedness: the wearer's left is on the left.
    */
-  function makeFrame(body, cut, fit) {
-    const P = (p) => V(p.x, -p.y, p.z || 0);
-    const Ls0 = P(body.ls);
-    const Rs0 = P(body.rs);
+  function solve(body, fit) {
+    const P = (p) => [p.x, -p.y, p.z || 0];
+    const Ls = P(body.ls);
+    const Rs = P(body.rs);
     const Lh = P(body.lh);
     const Rh = P(body.rh);
-    const Sm0 = mid(Ls0, Rs0);
+    const Sm = mid(Ls, Rs);
     const Hm = mid(Lh, Rh);
-    const tv = sub(Sm0, Hm);
-    const torso = len(tv);
-    if (!(torso > 10)) return null;
-    const up = mul(tv, 1 / torso);
-    const sideS = ortho(sub(Rs0, Ls0), up, V(1, 0, 0));
-    let sideH = ortho(sub(Rh, Lh), up, sideS);
+    const tv = sub(Sm, Hm);
+    const tl = len(tv);
+    if (!(tl > 10)) return null;
+    const up = mul(tv, 1 / tl);
+    const sideS = across(sub(Ls, Rs), up, [-1, 0, 0]);
+    let sideH = across(sub(Lh, Rh), up, sideS);
     if (dot(sideH, sideS) < 0.3) sideH = sideS;
-    const fwdS = cross(sideS, up);
-    const sw = clamp(dist(Ls0, Rs0), torso * 0.55, torso * 1.0);
-    const hw = clamp(dist(Lh, Rh), sw * 0.45, sw * 0.85);
+    const fwd = cross(up, sideS); // reflected space: up × left points forward
+    const fwdH = cross(up, sideH);
+    const C = cols(sideS, up, fwd);
+    const Ch = cols(sideH, up, fwdH);
+    const Ct = tr(C);
+    const w = fit.width || 1;
+    const ln = fit.length || 1;
+
+    // Arms first: raising one lifts the collarbone, and the shoulder with it.
+    const arms = {};
+    for (const s of ['L', 'R']) {
+      const lower = s.toLowerCase();
+      const g = s === 'L' ? 1 : -1;
+      const sh = s === 'L' ? Ls : Rs;
+      const e0 = body[`${lower}e`];
+      const w0 = body[`${lower}w`];
+      const el = e0 ? P(e0) : add(sh, mul(up, -0.55 * tl));
+      const wr = w0 ? P(w0) : add(el, mul(up, -0.55 * tl));
+      const r1 = unit(RIG.up[s]);
+      const u = unit(mv(Ct, sub(el, sh)), r1);
+      const f = unit(mv(Ct, sub(wr, el)), u);
+      const rise = clamp(u[1] - r1[1], -0.4, 1.6) * 0.28;
+      const reach = clamp(u[2], -0.3, 1) * 0.22;
+      const Rc = mm(axisRot([0, 0, 1], g * rise), axisRot([0, 1, 0], -g * reach));
+      const joint = RIG.J[`cla${s}`];
+      const at = add(joint, mv(Rc, sub(RIG.J[`sh${s}`], joint)));
+      arms[s] = { sh, el, wr, r1, u, f, Rc, at };
+    }
+    const Srig = mid(arms.L.at, arms.R.at);
+    const ky = tl / (Srig[1] - RIG.Hp[1]);
+    const sw = clamp(len(sub(Ls, Rs)), tl * 0.62, tl * 1.12);
+    const kx = clamp(sw / RIG.width, ky * 0.8, ky * 1.25);
+    const kh = clamp(len(sub(Lh, Rh)) / RIG.hip, kx * 0.92, kx * 1.08);
     const lift = mul(up, (fit.lift || 0) * sw);
-    const Sm = add(Sm0, lift);
-    const bulk = cut.bulk * (fit.width || 1);
-    const hemC = add(Sm, mul(sub(Hm, Sm0), (1 + cut.hem) * (fit.length || 1)));
+    const S0 = add(Sm, lift);
 
-    const neckR = (cut.neck === 'polo' || cut.neck === 'shirt' ? 0.215 : cut.neck === 'stand' ? 0.22 : 0.2) * sw;
-    const a0 = 0.5 * sw * bulk;
-    const aC = 0.5 * sw * bulk;
-    const aH = Math.max(hw * 0.76, sw * 0.445) * bulk;
-    const aW = ((aC + aH) / 2) * 0.96;
+    const M = {};
+    // Depth follows width, so a broad body is a deep one.
+    const Kc = mm(C, diag(kx * w, ky, kx * w));
+    M.chest = affine(Kc, Srig, S0);
+    M.pelvis = affine(mm(Ch, diag(kh * w, ky * ln, kh * w)), RIG.Hp, add(S0, mul(sub(Hm, Sm), ln)));
+    M.spine1 = mixA(M.pelvis, M.chest, 0.33);
+    M.spine2 = mixA(M.pelvis, M.chest, 0.66);
 
-    const P2 = (p, fb) => (p ? P(p) : fb);
-    const Ls = add(Ls0, lift);
-    const Rs = add(Rs0, lift);
-    const le = P2(body.le, add(Ls, mul(up, -0.75 * sw)));
-    const re = P2(body.re, add(Rs, mul(up, -0.75 * sw)));
-    const lw = P2(body.lw, add(le, mul(up, -0.7 * sw)));
-    const rw = P2(body.rw, add(re, mul(up, -0.7 * sw)));
-
-    return {
-      Ls, Rs, Lh, Rh, Sm, Hm, up, sideS, sideH, fwdS, sw, hw, torso, bulk, hemC,
-      arms: [
-        { s: Ls, e: le, w: lw, hand: P2(body.lhand, null), sign: -1 },
-        { s: Rs, e: re, w: rw, hand: P2(body.rhand, null), sign: 1 },
-      ],
-      head: body.earL && body.earR ? { l: P(body.earL), r: P(body.earR) } : null,
-      edgeLift: 0.13 * sw,
-      capH: 0.12 * sw,
-      neckR,
-      neckBack: 0.035 * sw,
-      dip: (cut.dip || 0) * sw,
-      a0, aC, aW, aH,
-      b0: a0 * 0.52,
-    };
-  }
-
-  /** A horizontal ring of the shoulder cap; al runs 0 (neck) to π/2 (shoulder edge). */
-  function capRing(F, al) {
-    const s = Math.sin(al);
-    const c = Math.cos(al);
-    return {
-      c: add(F.Sm, add(mul(F.up, F.edgeLift + F.capH * c), mul(F.fwdS, -F.neckBack * c))),
-      side: F.sideS,
-      fwd: F.fwdS,
-      a: F.neckR + (F.a0 - F.neckR) * s,
-      b: F.neckR * 0.92 + (F.b0 - F.neckR * 0.92) * s,
-      n: 2 + 0.4 * s,
-      v: 0,
-    };
-  }
-
-  /** A ring of the body, v from 0 (shoulder line) to 1 (hem). */
-  function bodyRing(F, v) {
-    const top = add(F.Sm, mul(F.up, F.edgeLift));
-    const chest = smooth(0, 0.15, v) * (1 - smooth(0.3, 0.75, v));
-    let c = add(lerp(top, F.hemC, v), mul(F.fwdS, 0.035 * F.sw * chest));
-    let side = ortho(lerp(F.sideS, F.sideH, smooth(0.15, 1, v)), F.up, F.sideS);
-    // Secondary motion: the lower body of the garment lags a turn (twist) and
-    // a step (sway), then settles, the way loose cloth does.
-    const lagW = smooth(0.25, 1, v) * v;
-    if (F.twist) {
-      const th = F.twist * lagW;
-      side = add(mul(side, Math.cos(th)), mul(cross(F.up, side), Math.sin(th)));
-    }
-    if (F.sway) c = add(c, mul(F.sway, lagW));
-    return {
-      c,
-      side,
-      fwd: cross(side, F.up),
-      a: keyed([[0, F.a0], [0.13, F.aC], [0.55, F.aW], [1, F.aH]], v),
-      b: keyed([[0, F.b0], [0.13, F.aC * 0.6], [0.55, F.aW * 0.6], [1, F.aH * 0.64]], v),
-      n: keyed([[0, 2.4], [0.3, 2.25], [1, 2.2]], v),
-      v,
-    };
-  }
-
-  function torsoRing(F, r) {
-    if (r < NCAP) {
-      const R = capRing(F, (r / NCAP) * (Math.PI / 2));
-      R.dip = r === 0 ? F.dip : r === 1 ? F.dip * 0.4 : 0;
-      return R;
-    }
-    const R = bodyRing(F, (r - NCAP) / NBODY);
-    R.dip = 0;
-    return R;
-  }
-
-  /** A point on a ring at angle phi (0 = centre front, +π/2 = the body's right). */
-  function ringPoint(F, R, phi, scale = 1, lift = 0, dip = 0, wobble = 0) {
-    const s = Math.sin(phi);
-    const c = Math.cos(phi);
-    const e = 2 / R.n;
-    const sx = Math.sign(s) * Math.pow(Math.abs(s), e);
-    const sz = Math.sign(c) * Math.pow(Math.abs(c), e);
-    const m = scale * (1 + wobble);
-    const ax = R.a * m * sx;
-    const bz = R.b * m * sz;
-    const dy = lift - (dip ? dip * Math.pow(Math.max(0, c), 3) : 0);
-    return V(
-      R.c.x + R.side.x * ax + R.fwd.x * bz + F.up.x * dy,
-      R.c.y + R.side.y * ax + R.fwd.y * bz + F.up.y * dy,
-      R.c.z + R.side.z * ax + R.fwd.z * bz + F.up.z * dy,
-    );
-  }
-
-  /* --------------------------------------------------------------- geometry */
-
-  function gridGeometry(rows, cols, uvAt) {
-    const n = (rows + 1) * (cols + 1);
-    const pos = new Float32Array(n * 3);
-    const uv = new Float32Array(n * 2);
-    let k = 0;
-    for (let r = 0; r <= rows; r++) {
-      for (let c = 0; c <= cols; c++) {
-        const [u, v] = uvAt(r, c);
-        uv[k++] = u;
-        uv[k++] = v;
-      }
-    }
-    const idx = [];
-    for (let r = 0; r < rows; r++) {
-      for (let c = 0; c < cols; c++) {
-        const a = r * (cols + 1) + c;
-        const b = a + 1;
-        const d = a + cols + 1;
-        const e = d + 1;
-        idx.push(a, d, b, b, d, e);
-      }
-    }
-    const g = new T.BufferGeometry();
-    g.setAttribute('position', new T.BufferAttribute(pos, 3));
-    g.setAttribute('uv', new T.BufferAttribute(uv, 2));
-    g.setIndex(idx);
-    g.userData = { rows, cols };
-    return g;
-  }
-
-  function writePoint(arr, i, p) {
-    arr[i * 3] = p.x;
-    arr[i * 3 + 1] = p.y;
-    arr[i * 3 + 2] = p.z;
-  }
-
-  function finish(g, seam = true) {
-    g.attributes.position.needsUpdate = true;
-    g.computeVertexNormals();
-    if (!seam) return;
-    // The first and last columns are the same seam: share their normals so
-    // no shading line shows down the back or along the sleeve.
-    const n = g.attributes.normal.array;
-    const { rows, cols } = g.userData;
-    for (let r = 0; r <= rows; r++) {
-      const a = r * (cols + 1) * 3;
-      const b = a + cols * 3;
-      for (let k = 0; k < 3; k++) {
-        const m = (n[a + k] + n[b + k]) / 2;
-        n[a + k] = n[b + k] = m;
-      }
-    }
-    g.attributes.normal.needsUpdate = true;
-  }
-
-  function addColors(g) {
-    const n = g.attributes.position.count;
-    g.setAttribute('color', new T.BufferAttribute(new Float32Array(n * 3).fill(1), 3));
-    return g;
-  }
-
-  /**
-   * Cloth folds as a change in radius: soft drape flutes towards the hem,
-   * compression ripples above the waist, and drag lines from the armpits.
-   */
-  function fold(phi, v, r) {
-    if (r < NCAP) return 0;
-    const ap = Math.abs(phi);
-    const drape = 0.016 * Math.pow(v, 2.2) * Math.sin(9 * phi + 1.1 + 2 * Math.sin(3 * phi));
-    const waist = 0.005 * Math.sin(v * 62 + Math.sin(phi * 4) * 1.5) * smooth(0.5, 0.65, v) * (1 - smooth(0.82, 0.95, v));
-    const drag = 0.012 * Math.sin(10 * ap - 26 * v) * smooth(0.04, 0.12, v) * (1 - smooth(0.3, 0.45, v)) * smooth(0.35, 0.6, ap) * (1 - smooth(1.25, 1.5, ap));
-    return drape + waist + drag;
-  }
-
-  function fillTorso(F, g, cloth) {
-    const pos = g.attributes.position.array;
-    const col = g.attributes.color?.array;
-    const arms = cloth && col ? F.arms.flatMap((a) => [[a.s, a.e], [a.e, a.w]]) : [];
-    const armR = 0.09 * F.sw;
-    const reach = 0.22 * F.sw;
-    let i = 0;
-    for (let r = 0; r <= NCAP + NBODY; r++) {
-      const R = torsoRing(F, r);
-      const v = r < NCAP ? 0 : R.v;
-      for (let c = 0; c <= NU; c++) {
-        const phi = (c / NU - 0.5) * 2 * Math.PI;
-        // The back hangs a little lower than the front, like a cut hem.
-        const hemDrop = cloth ? -0.05 * F.sw * Math.pow(v, 6) * (1 - Math.cos(phi)) * 0.5 : 0;
-        const p = ringPoint(F, R, phi, 1, hemDrop, R.dip, cloth ? fold(phi, v, r) : 0);
-        writePoint(pos, i, p);
-        if (col) {
-          // Contact shadow where an arm lies close to the body.
-          let ao = 1;
-          for (const [a, b] of arms) {
-            const d = Math.max(0, segDist(p, a, b) - armR);
-            ao -= 0.32 * Math.exp(-(d * d) / (reach * reach));
-          }
-          // A little darker right under the collar.
-          if (r < 3) ao -= 0.12 * (1 - r / 3);
-          ao = clamp(ao, 0.45, 1);
-          col[i * 3] = col[i * 3 + 1] = col[i * 3 + 2] = ao;
-        }
-        i++;
-      }
-    }
-    if (col) g.attributes.color.needsUpdate = true;
-    finish(g);
-  }
-
-  function segDist(p, a, b) {
-    const ab = sub(b, a);
-    const t = clamp(dot(sub(p, a), ab) / Math.max(1e-6, dot(ab, ab)), 0, 1);
-    return dist(p, add(a, mul(ab, t)));
-  }
-
-  /** A dense polyline for an arm: shoulder → elbow → wrist, rounded at the elbow. */
-  function armPath(F, arm, cut) {
-    const sw = F.sw;
-    const inward = mul(F.sideS, -arm.sign);
-    // The sleeve head: the tube starts a little behind the shoulder joint and
-    // swells from a dome, so it rounds over the shoulder like a set-in sleeve.
-    const head = SLEEVE_HEAD * sw;
-    const joint = add(arm.s, mul(inward, 0.03 * sw));
-    const d1 = norm(sub(arm.e, joint));
-    const p0 = sub(joint, mul(d1, head));
-    const pts = [];
-    if (cut.sleeve === 'short') {
-      const end = add(joint, mul(sub(arm.e, arm.s), cut.sleeveLen));
-      for (let i = 0; i <= 12; i++) pts.push(lerp(p0, end, i / 12));
-      return { pts, elbowAt: Infinity };
-    }
-    const d2 = norm(sub(arm.w, arm.e), d1);
-    const wx = add(arm.w, mul(d2, 0.03 * sw));
-    const l1 = dist(arm.e, p0);
-    const l2 = dist(wx, arm.e);
-    const b = Math.min(l1, l2) * 0.28;
-    const A = sub(arm.e, mul(d1, b));
-    const B = add(arm.e, mul(d2, b));
-    for (let i = 0; i <= 14; i++) pts.push(lerp(p0, A, i / 14));
-    for (let i = 1; i <= 8; i++) {
-      const t = i / 8;
-      // Quadratic Bézier A → E → B.
-      pts.push(add(add(mul(A, (1 - t) * (1 - t)), mul(arm.e, 2 * (1 - t) * t)), mul(B, t * t)));
-    }
-    for (let i = 1; i <= 14; i++) pts.push(lerp(B, wx, i / 14));
-    return { pts, elbowAt: l1 };
-  }
-
-  /** Resample a polyline at `n + 1` evenly spaced points. */
-  function resample(pts, n, from = 0, to = 1) {
-    const cum = [0];
-    for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + dist(pts[i], pts[i - 1]));
-    const total = cum[cum.length - 1] || 1;
-    const out = [];
-    let j = 1;
-    for (let k = 0; k <= n; k++) {
-      const s = total * (from + (to - from) * (k / n));
-      while (j < cum.length - 1 && cum[j] < s) j++;
-      const seg = cum[j] - cum[j - 1] || 1;
-      out.push({ p: lerp(pts[j - 1], pts[j], clamp((s - cum[j - 1]) / seg, 0, 1)), s });
-    }
-    return { out, total };
-  }
-
-  /** Sweep rings along samples; radius(s, total) gives the ring size. */
-  function fillTube(F, g, samples, radius, total, opts = {}) {
-    const pos = g.attributes.position.array;
-    const col = g.attributes.color?.array;
-    const { rows, cols } = g.userData;
-    const sw = F.sw;
-    const toBody = opts.inward || null;
-    let i = 0;
-    let n = null;
-    for (let r = 0; r <= rows; r++) {
-      const a = samples[Math.max(0, r - 1)].p;
-      const b = samples[Math.min(rows, r + 1)].p;
-      const t = norm(sub(b, a), F.up);
-      // Parallel transport keeps the seam from twisting.
-      n = n ? ortho(n, t, ortho(F.fwdS, t, F.sideS)) : ortho(F.fwdS, t, ortho(F.sideS, t));
-      const bn = cross(t, n);
-      const sAt = samples[r].s;
-      const rad = radius(sAt, total);
-      const c = samples[r].p;
-      const u = sAt / sw;
-      // Stacked folds towards the cuff of a long sleeve, soft ripples elsewhere.
-      const stack = opts.folds === 'long' ? smooth(total * 0.6, total * 0.78, sAt) * (1 - smooth(total * 0.82, total * 0.88, sAt)) : 0;
-      for (let k = 0; k <= cols; k++) {
-        const th = (k / cols) * Math.PI * 2;
-        let rr = rad;
-        if (opts.folds) {
-          rr *= 1 + 0.022 * Math.sin(5 * th + 9 * u) * smooth(0.1, 0.3, u) + 0.05 * stack * Math.max(0, Math.sin(u * 38 + Math.sin(th * 2)));
-        }
-        const dx = Math.cos(th);
-        const dy = Math.sin(th);
-        const ox = n.x * dx + bn.x * dy;
-        const oy = n.y * dx + bn.y * dy;
-        const oz = n.z * dx + bn.z * dy;
-        pos[i * 3] = c.x + ox * rr;
-        pos[i * 3 + 1] = c.y + oy * rr;
-        pos[i * 3 + 2] = c.z + oz * rr;
-        if (col) {
-          // Ambient occlusion: the underarm side near the body, and the inside.
-          let ao = 1;
-          if (toBody) {
-            const facing = Math.max(0, ox * toBody.x + oy * toBody.y + oz * toBody.z);
-            ao -= 0.3 * facing * (1 - smooth(0, total * 0.6, sAt));
-          }
-          ao -= 0.18 * (1 - smooth(0, SLEEVE_HEAD * sw * 1.4, sAt));
-          col[i * 3] = col[i * 3 + 1] = col[i * 3 + 2] = clamp(ao, 0.5, 1);
-        }
-        i++;
-      }
-    }
-    if (col) g.attributes.color.needsUpdate = true;
-    finish(g);
-  }
-
-  function sleeveRadius(F, cut, elbowAt) {
-    const sw = F.sw;
-    const k = F.bulk;
-    return (s, total) => {
-      const h = SLEEVE_HEAD * sw;
-      const head = s < h ? 0.3 + 0.7 * Math.sin((Math.PI / 2) * (s / h)) : 1;
-      if (cut.sleeve === 'short') return (0.205 - 0.03 * (s / total)) * sw * k * head;
-      const r = s < elbowAt
-        ? 0.188 - 0.035 * (s / elbowAt)
-        : 0.155 - 0.03 * ((s - elbowAt) / Math.max(1, total - elbowAt));
-      return r * sw * k * head;
-    };
-  }
-
-  /* --------------------------------------------------------------- textures */
-
-  /** One shoulder-width square of fabric pattern, tileable. */
-  function patternTile(product, size = 512) {
-    const cv = document.createElement('canvas');
-    cv.width = cv.height = size;
-    const ctx = cv.getContext('2d');
-    ctx.fillStyle = product.color;
-    ctx.fillRect(0, 0, size, size);
-    const accent = product.accent || shade(product.color, -0.2);
-    const { pattern } = product;
-    if (pattern === 'stripe') {
-      const period = size / 9;
-      ctx.fillStyle = accent;
-      for (let i = 0; i < 9; i++) ctx.fillRect(0, i * period, size, period * 0.42);
-    } else if (pattern === 'pinstripe') {
-      const period = size / 25;
-      ctx.fillStyle = accent;
-      for (let i = 0; i < 25; i++) ctx.fillRect(i * period, 0, Math.max(1.5, size * 0.006), size);
-    } else if (pattern === 'plaid') {
-      const period = size / 4;
-      ctx.globalAlpha = 0.5;
-      ctx.fillStyle = accent;
-      for (let i = 0; i < 4; i++) {
-        ctx.fillRect(0, i * period, size, period * 0.36);
-        ctx.fillRect(i * period, 0, period * 0.36, size);
-      }
-      ctx.globalAlpha = 0.22;
-      ctx.fillStyle = '#ffffff';
-      for (let i = 0; i < 4; i++) {
-        ctx.fillRect(0, i * period + period * 0.68, size, size * 0.008);
-        ctx.fillRect(i * period + period * 0.68, 0, size * 0.008, size);
-      }
-      ctx.globalAlpha = 1;
-    } else if (pattern === 'gingham') {
-      const period = size / 10;
-      ctx.fillStyle = accent;
-      ctx.globalAlpha = 0.5;
-      for (let i = 0; i < 10; i++) {
-        ctx.fillRect(0, i * period, size, period / 2);
-        ctx.fillRect(i * period, 0, period / 2, size);
-      }
-      ctx.globalAlpha = 1;
-    } else if (pattern === 'hoop') {
-      const period = size / 3;
-      ctx.fillStyle = accent;
-      for (let i = 0; i < 3; i++) ctx.fillRect(0, i * period, size, period / 2);
-    } else if (pattern === 'chambray') {
-      // Indigo warp, white weft: a fine twill with slubs.
-      const rand = rng(11);
-      ctx.strokeStyle = accent;
-      ctx.globalAlpha = 0.28;
-      ctx.lineWidth = 1.2;
-      for (let x = -size; x < size; x += 4) {
-        ctx.beginPath();
-        ctx.moveTo(x, 0);
-        ctx.lineTo(x + size, size);
-        ctx.stroke();
-      }
-      ctx.globalAlpha = 1;
-      for (let i = 0; i < size * 2; i++) {
-        ctx.fillStyle = rand() < 0.5 ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,30,0.1)';
-        ctx.fillRect(rand() * size, rand() * size, 4 + rand() * 14, 1);
-      }
-    } else if (pattern === 'cable') {
-      const cols = 5;
-      const period = size / cols;
-      const twist = size / 6;
-      for (let i = 0; i < cols; i++) {
-        const x0 = i * period + period / 2;
-        for (const [col, off, w] of [['rgba(0,0,0,0.16)', 1.5, 0.11], ['rgba(255,255,255,0.18)', -1.5, 0.07]]) {
-          ctx.strokeStyle = col;
-          ctx.lineWidth = period * w;
-          for (const dir of [1, -1]) {
-            ctx.beginPath();
-            for (let y = -twist; y <= size + twist; y += 4) {
-              const x = x0 + off + dir * Math.sin((y / twist) * Math.PI) * period * 0.16;
-              if (y === -twist) ctx.moveTo(x, y);
-              else ctx.lineTo(x, y);
-            }
-            ctx.stroke();
-          }
-        }
-        ctx.fillStyle = 'rgba(0,0,0,0.1)';
-        ctx.fillRect(i * period, 0, period * 0.06, size);
-      }
-    }
-    // Heather: a faint fleck that keeps flat colour from looking printed.
-    const rand = rng(hexToRgb(product.color).reduce((a, b) => a * 31 + b, 7));
-    const dark = luminance(product.color) > 0.5;
-    for (let i = 0; i < size * 6; i++) {
-      ctx.fillStyle = rand() < 0.5 ? `rgba(0,0,0,${dark ? 0.05 : 0.08})` : `rgba(255,255,255,${dark ? 0.06 : 0.04})`;
-      ctx.fillRect(rand() * size, rand() * size, 1 + rand() * 2, 1);
-    }
-    return cv;
-  }
-
-  const HEIGHT = {
-    jersey: (x, y) => 0.6 * Math.abs(Math.sin(Math.PI * 6 * x + 0.7 * Math.sin(Math.PI * 2 * 6 * y))) + 0.4 * Math.abs(Math.sin(Math.PI * 12 * y)),
-    pique: (x, y) => {
-      // Honeycomb of small cells.
-      const gx = x * 8;
-      const gy = y * 8;
-      const row = Math.floor(gy);
-      const ox = row % 2 ? 0.5 : 0;
-      const dx = ((gx + ox) % 1) - 0.5;
-      const dy = (gy % 1) - 0.5;
-      return smooth(0.08, 0.45, Math.hypot(dx, dy * 1.2));
-    },
-    rib: (x) => Math.pow(Math.abs(Math.sin(Math.PI * 8 * x)), 0.6),
-    weave: (x, y) => {
-      const gx = x * 16;
-      const gy = y * 16;
-      const over = (Math.floor(gx) + Math.floor(gy)) % 2;
-      return over ? Math.sin(Math.PI * (gx % 1)) : Math.sin(Math.PI * (gy % 1));
-    },
-    knit: (x, y) => {
-      const gx = x * 5;
-      const gy = y * 7;
-      const v = Math.abs((gy % 1) - 0.5) * 2;
-      return Math.pow(Math.abs(Math.sin(Math.PI * gx + (gx % 1 < 0.5 ? 1 : -1) * v * 0.9)), 0.7);
-    },
-    twill: (x, y) => 0.5 + 0.5 * Math.sin(Math.PI * 2 * (x * 12 + y * 12)),
-    fleece: (x, y) => 0.5 + 0.25 * Math.sin(Math.PI * 2 * (x * 3 + Math.sin(y * 9) * 0.3)) * Math.sin(Math.PI * 2 * y * 4) + 0.25 * Math.sin(Math.PI * 2 * x * 11) * Math.sin(Math.PI * 2 * y * 7),
-  };
-
-  const normalCache = new Map();
-  /** A tileable normal map for a knit or weave, as a canvas. */
-  function normalTile(kind) {
-    if (normalCache.has(kind)) return normalCache.get(kind);
-    const size = 128;
-    const h = HEIGHT[kind] || HEIGHT.jersey;
-    const field = new Float32Array(size * size);
-    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) field[y * size + x] = h(x / size, y / size);
-    const cv = document.createElement('canvas');
-    cv.width = cv.height = size;
-    const ctx = cv.getContext('2d');
-    const img = ctx.createImageData(size, size);
-    const at = (x, y) => field[((y + size) % size) * size + ((x + size) % size)];
-    const strength = 2.2;
-    for (let y = 0; y < size; y++) {
-      for (let x = 0; x < size; x++) {
-        const nx = (at(x - 1, y) - at(x + 1, y)) * strength;
-        const ny = (at(x, y - 1) - at(x, y + 1)) * strength;
-        const l = Math.hypot(nx, ny, 1);
-        const i = (y * size + x) * 4;
-        img.data[i] = ((nx / l) * 0.5 + 0.5) * 255;
-        img.data[i + 1] = ((ny / l) * 0.5 + 0.5) * 255;
-        img.data[i + 2] = ((1 / l) * 0.5 + 0.5) * 255;
-        img.data[i + 3] = 255;
-      }
-    }
-    ctx.putImageData(img, 0, 0);
-    normalCache.set(kind, cv);
-    return cv;
-  }
-
-  /** The torso's own texture: fabric plus everything sewn onto it. */
-  function torsoCanvas(product, cut) {
-    const W = 1536;
-    const texH = CAP_LEN + NOMINAL_TORSO * (1 + cut.hem);
-    const PX = W / CIRCUMFERENCE; // pixels per shoulder width
-    const H = Math.round(texH * PX);
-    const cv = document.createElement('canvas');
-    cv.width = W;
-    cv.height = H;
-    const ctx = cv.getContext('2d');
-    const tile = patternTile(product);
-    const pat = ctx.createPattern(tile, 'repeat');
-    pat.setTransform(new DOMMatrix().scale(PX / tile.width));
-    ctx.fillStyle = pat;
-    ctx.fillRect(0, 0, W, H);
-
-    const X0 = W / 2;
-    const X = (sw) => X0 + sw * PX;
-    const Y = (sw) => sw * PX;
-    const dark = luminance(product.color) < 0.35;
-    const stitch = dark ? 'rgba(255,255,255,0.14)' : 'rgba(0,0,0,0.2)';
-    const lineW = Math.max(1.2, PX * 0.004);
-
-    if (product.panel) {
-      // A visitor's photo: across the front, feathered into the garment colour.
-      const pw = 0.38 * W;
-      const tmp = document.createElement('canvas');
-      tmp.width = Math.round(pw);
-      tmp.height = H;
-      const t = tmp.getContext('2d');
-      t.drawImage(product.panel, 0, 0, tmp.width, tmp.height);
-      t.globalCompositeOperation = 'destination-in';
-      const g = t.createLinearGradient(0, 0, tmp.width, 0);
-      g.addColorStop(0, 'rgba(0,0,0,0)');
-      g.addColorStop(0.07, 'rgba(0,0,0,1)');
-      g.addColorStop(0.93, 'rgba(0,0,0,1)');
-      g.addColorStop(1, 'rgba(0,0,0,0)');
-      t.fillStyle = g;
-      t.fillRect(0, 0, tmp.width, tmp.height);
-      ctx.drawImage(tmp, X0 - pw / 2, 0);
+    const pose = { L: null, R: null };
+    for (const s of ['L', 'R']) {
+      const { r1, u, f, Rc } = arms[s];
+      const sh = add(arms[s].sh, lift);
+      const el = add(arms[s].el, lift);
+      const wr = add(arms[s].wr, lift);
+      const r2 = unit(RIG.fo[s]);
+      M[`cla${s}`] = affine(mm(Kc, Rc), RIG.J[`sh${s}`], sh);
+      const Ru = turnTo(r1, u);
+      const k1 = clamp(len(sub(el, sh)) / len(RIG.up[s]), kx * 0.45, kx * 1.7);
+      const k2 = clamp(len(sub(wr, el)) / len(RIG.fo[s]), kx * 0.4, kx * 1.7);
+      M[`ua${s}`] = affine(mm(mm(C, Ru), stretch(r1, k1, kx * w)), RIG.J[`sh${s}`], sh);
+      const Rf = mm(turnTo(unit(mv(Ru, r2)), f), Ru);
+      M[`fa${s}`] = affine(mm(mm(C, Rf), stretch(r2, k2, kx * w)), RIG.J[`el${s}`], el);
+      M[`ha${s}`] = affine(mm(mm(C, Rf), diag(kx, kx, kx)), RIG.J[`wr${s}`], wr);
+      pose[s] = blend(s === 'L' ? u : [-u[0], u[1], u[2]], s === 'L' ? f : [-f[0], f[1], f[2]]);
     }
 
-    // Side seams.
-    ctx.strokeStyle = dark ? 'rgba(0,0,0,0.35)' : 'rgba(0,0,0,0.16)';
-    ctx.lineWidth = lineW * 1.4;
-    for (const x of [W * 0.25, W * 0.75]) {
-      ctx.beginPath();
-      ctx.moveTo(x, Y(CAP_LEN + 0.15));
-      ctx.lineTo(x, H);
-      ctx.stroke();
-    }
-
-    // Hem: a rib band or a stitched turn-up.
-    if (cut.hemRib) {
-      const bh = Y(0.13);
-      if (product.trim) {
-        ctx.fillStyle = product.trim;
-        ctx.fillRect(0, H - bh, W, bh);
-      }
-      if (product.tipping) {
-        ctx.fillStyle = product.tipping;
-        ctx.fillRect(0, H - bh * 0.72, W, bh * 0.1);
-        ctx.fillRect(0, H - bh * 0.5, W, bh * 0.1);
-      }
-      ctx.fillStyle = 'rgba(0,0,0,0.14)';
-      ctx.fillRect(0, H - bh, W, bh);
-      ctx.strokeStyle = 'rgba(0,0,0,0.16)';
-      ctx.lineWidth = lineW;
-      for (let x = 0; x < W; x += PX * 0.022) {
-        ctx.beginPath();
-        ctx.moveTo(x, H - bh);
-        ctx.lineTo(x, H);
-        ctx.stroke();
-      }
+    // Head: from the ears when they're seen, else straight up.
+    const ears = body.earL && body.earR ? [P(body.earL), P(body.earR)] : null;
+    if (ears) {
+      const side = across(sub(ears[0], ears[1]), up, sideS);
+      const kHead = dot(side, sideS) > 0.1 ? side : sideS;
+      M.head = affine(mm(cols(kHead, up, cross(up, kHead)), diag(kx, kx, kx)), RIG.ears, mid(ears[0], ears[1]));
     } else {
-      ctx.setLineDash([PX * 0.012, PX * 0.008]);
-      ctx.strokeStyle = stitch;
-      ctx.lineWidth = lineW;
-      ctx.beginPath();
-      ctx.moveTo(0, H - Y(0.04));
-      ctx.lineTo(W, H - Y(0.04));
-      ctx.stroke();
-      ctx.setLineDash([]);
+      M.head = affine(mm(C, diag(kx, kx, kx)), RIG.J.neck, apply(M.chest, RIG.J.neck));
     }
+    M.neck = mixA(M.chest, M.head, 0.5);
+    return { M, pose, kx, ky, up, fwd, S: S0, H: Hm, sw };
+  }
 
-    // Placket and buttons.
-    if (cut.placket) {
-      const full = cut.placket === 'full';
-      const plen = full ? H / PX : cut.placket;
-      const half = 0.038;
-      ctx.fillStyle = dark ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.025)';
-      ctx.fillRect(X(-half), 0, X(half) - X(-half), Y(plen));
-      ctx.setLineDash([PX * 0.01, PX * 0.007]);
-      ctx.strokeStyle = stitch;
-      ctx.lineWidth = lineW;
-      ctx.beginPath();
-      ctx.moveTo(X(-half), 0);
-      ctx.lineTo(X(-half), Y(plen));
-      ctx.moveTo(X(half), 0);
-      ctx.lineTo(X(half), Y(plen));
-      if (!full) {
-        ctx.lineTo(X(-half), Y(plen));
-      }
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.strokeStyle = dark ? 'rgba(0,0,0,0.45)' : 'rgba(0,0,0,0.22)';
-      ctx.beginPath();
-      ctx.moveTo(X(0.004), Y(0.02));
-      ctx.lineTo(X(0.004), Y(plen - 0.01));
-      ctx.stroke();
+  /** How much of each simulated pose an arm is in, from its direction and bend. */
+  function blend(u, f) {
+    const D = RIG.dirs;
+    const near = {};
+    let sum = 0;
+    for (const k of ['rest', 'down', 'side', 'up', 'front']) {
+      const a = Math.acos(clamp(dot(u, D[k][0]), -1, 1));
+      near[k] = Math.exp(-((a / 0.52) ** 2)) + 1e-5;
+      sum += near[k];
+    }
+    for (const k in near) near[k] /= sum;
+    const bend = smooth(FLEX_REST + 0.2, 1.5, Math.acos(clamp(dot(u, f), -1, 1)));
+    near.bend = (near.down + near.rest * 0.5) * bend;
+    near.down *= 1 - bend;
+    near.rest *= 1 - bend * 0.5;
+    return near;
+  }
 
-      const n = cut.buttons || 3;
-      const first = full ? 0.12 : 0.12;
-      const gap = full ? 0.2 : (plen - 0.2) / Math.max(1, n - 1);
-      const btn = product.button || (dark ? '#ece7dc' : '#f7f5f0');
-      for (let i = 0; i < n; i++) {
-        const cy = Y(first + i * gap);
-        if (cy > H - Y(0.1)) break;
-        const r = PX * 0.017;
-        ctx.fillStyle = 'rgba(0,0,0,0.25)';
-        ctx.beginPath();
-        ctx.arc(X0 + r * 0.15, cy + r * 0.25, r * 1.05, 0, Math.PI * 2);
-        ctx.fill();
-        const g = ctx.createRadialGradient(X0 - r * 0.3, cy - r * 0.3, r * 0.1, X0, cy, r);
-        g.addColorStop(0, '#ffffff');
-        g.addColorStop(1, btn);
-        ctx.fillStyle = g;
-        ctx.beginPath();
-        ctx.arc(X0, cy, r, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(0,0,0,0.25)';
-        ctx.lineWidth = lineW * 0.8;
-        ctx.stroke();
-        ctx.fillStyle = 'rgba(0,0,0,0.4)';
-        for (const dx of [-0.35, 0.35]) {
-          ctx.beginPath();
-          ctx.arc(X0 + dx * r, cy, r * 0.16, 0, Math.PI * 2);
-          ctx.fill();
+  /* ------------------------------------------------------------ skinning */
+
+  /** Rest points plus pose folds, carried by the bones. Writes px into `out`. */
+  function skin(piece, maps, pose, out, shrink) {
+    const { rest, bi, bw } = piece;
+    const n = piece.meta.points;
+    const B = piece.bmat;
+    piece.meta.bones.forEach((b, i) => B.set(maps[b], i * 12));
+    const act = [];
+    if (pose && piece.d) {
+      piece.meta.poses.forEach((k, i) => {
+        const l = pose.L[k] || 0;
+        const r = pose.R[k] || 0;
+        if (l > 0.004 || r > 0.004) act.push([i * n * 3, l, r]);
+      });
+    }
+    const q = 1 / (piece.meta.del_ || 1);
+    const { sideL } = piece;
+    for (let i = 0; i < n; i++) {
+      const i3 = i * 3;
+      let x = rest[i3];
+      let y = rest[i3 + 1];
+      let z = rest[i3 + 2];
+      if (act.length) {
+        const sl = sideL[i];
+        for (let a = 0; a < act.length; a++) {
+          const [o, l, r] = act[a];
+          const w = (sl * l + (1 - sl) * r) * q;
+          if (w === 0) continue;
+          x += piece.d[o + i3] * w;
+          y += piece.d[o + i3 + 1] * w;
+          z += piece.d[o + i3 + 2] * w;
         }
       }
-    }
-
-    // Zip.
-    if (cut.zip) {
-      const zlen = cut.zip === 'full' ? H / PX : cut.zip;
-      ctx.fillStyle = 'rgba(20,20,20,0.75)';
-      ctx.fillRect(X(-0.012), 0, X(0.012) - X(-0.012), Y(zlen));
-      ctx.fillStyle = 'rgba(220,220,215,0.8)';
-      for (let y = 0; y < Y(zlen); y += PX * 0.012) {
-        ctx.fillRect(X(-0.008), y, PX * 0.008, PX * 0.005);
-        ctx.fillRect(X(0), y + PX * 0.006, PX * 0.008, PX * 0.005);
+      if (shrink && shrink[i]) {
+        const s = shrink[i] / 12700; // stored normals run to 127; shrink is in mm
+        x -= piece.n[i3] * s;
+        y -= piece.n[i3 + 1] * s;
+        z -= piece.n[i3 + 2] * s;
       }
-      const py = cut.zip === 'full' ? Y(0.06) : Y(zlen);
-      ctx.fillStyle = '#c9c9c4';
-      ctx.fillRect(X(-0.014), py, PX * 0.028, PX * 0.075);
-      ctx.strokeStyle = 'rgba(0,0,0,0.35)';
-      ctx.lineWidth = lineW;
-      ctx.strokeRect(X(-0.014), py, PX * 0.028, PX * 0.075);
-    }
-
-    // Chest pockets.
-    if (product.pockets) {
-      for (const side of [-1, 1]) {
-        const cx = X(side * 0.24);
-        const top = Y(CAP_LEN + 0.12);
-        const pw = PX * 0.22;
-        const ph = PX * 0.25;
-        ctx.fillStyle = 'rgba(0,0,0,0.06)';
-        ctx.fillRect(cx - pw / 2, top, pw, ph);
-        ctx.setLineDash([PX * 0.01, PX * 0.007]);
-        ctx.strokeStyle = stitch;
-        ctx.lineWidth = lineW;
-        ctx.strokeRect(cx - pw / 2 + 4, top + 4, pw - 8, ph - 8);
-        ctx.setLineDash([]);
-        ctx.fillStyle = 'rgba(0,0,0,0.12)';
-        ctx.fillRect(cx - pw / 2, top, pw, ph * 0.3);
-        ctx.strokeStyle = 'rgba(0,0,0,0.25)';
-        ctx.strokeRect(cx - pw / 2, top, pw, ph * 0.3);
+      let ox = 0;
+      let oy = 0;
+      let oz = 0;
+      const i4 = i * 4;
+      for (let k = 0; k < 4; k++) {
+        const w = bw[i4 + k];
+        if (!w) continue;
+        const b = bi[i4 + k] * 12;
+        const v = w / 255;
+        ox += v * (B[b] * x + B[b + 1] * y + B[b + 2] * z + B[b + 3]);
+        oy += v * (B[b + 4] * x + B[b + 5] * y + B[b + 6] * z + B[b + 7]);
+        oz += v * (B[b + 8] * x + B[b + 9] * y + B[b + 10] * z + B[b + 11]);
       }
+      out[i3] = ox;
+      out[i3 + 1] = oy;
+      out[i3 + 2] = oz;
     }
-
-    // Baked ambient occlusion: the shade under the collar and in the armpits,
-    // where light can't reach in a real garment.
-    ctx.save();
-    ctx.globalCompositeOperation = 'multiply';
-    const under = ctx.createLinearGradient(0, 0, 0, Y(0.16));
-    under.addColorStop(0, 'rgb(150,150,150)');
-    under.addColorStop(1, 'rgb(255,255,255)');
-    ctx.fillStyle = under;
-    ctx.fillRect(0, 0, W, Y(0.16));
-    for (const x of [W * 0.25, W * 0.75]) {
-      const g = ctx.createRadialGradient(x, Y(CAP_LEN + 0.04), 0, x, Y(CAP_LEN + 0.04), PX * 0.32);
-      g.addColorStop(0, 'rgb(165,165,165)');
-      g.addColorStop(1, 'rgb(255,255,255)');
-      ctx.fillStyle = g;
-      ctx.fillRect(x - PX * 0.4, Y(CAP_LEN + 0.04) - PX * 0.4, PX * 0.8, PX * 0.8);
-    }
-    const hemShade = ctx.createLinearGradient(0, H - Y(0.05), 0, H);
-    hemShade.addColorStop(0, 'rgb(255,255,255)');
-    hemShade.addColorStop(1, 'rgb(205,205,205)');
-    ctx.fillStyle = hemShade;
-    ctx.fillRect(0, H - Y(0.05), W, Y(0.05));
-    ctx.restore();
-
-    // A small embroidered crest on the wearer's left chest (the left of the
-    // texture's front, which the mirror shows on the left too).
-    if (product.emblem) {
-      const cx = X(-0.2);
-      const cy = Y(0.36);
-      const w = PX * 0.085;
-      const h = PX * 0.038;
-      ctx.save();
-      ctx.translate(cx, cy);
-      ctx.lineJoin = 'round';
-      ctx.lineCap = 'round';
-      ctx.shadowColor = 'rgba(0,0,0,0.35)';
-      ctx.shadowBlur = PX * 0.004;
-      ctx.shadowOffsetY = PX * 0.002;
-      ctx.strokeStyle = product.emblem;
-      ctx.lineWidth = PX * 0.0075;
-      ctx.beginPath();
-      ctx.roundRect(-w / 2, -h / 2, w, h, h / 2);
-      ctx.moveTo(-w * 0.17, -h * 0.42);
-      ctx.lineTo(-w * 0.17, h * 0.42);
-      ctx.moveTo(w * 0.17, -h * 0.42);
-      ctx.lineTo(w * 0.17, h * 0.42);
-      ctx.stroke();
-      ctx.fillStyle = product.emblemDot || product.emblem;
-      ctx.beginPath();
-      ctx.arc(0, 0, h * 0.24, 0, Math.PI * 2);
-      ctx.fill();
-      // Satin-stitch sheen.
-      ctx.shadowColor = 'transparent';
-      ctx.strokeStyle = 'rgba(255,255,255,0.25)';
-      ctx.lineWidth = PX * 0.002;
-      ctx.beginPath();
-      ctx.roundRect(-w / 2, -h / 2, w, h, h / 2);
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    return cv;
   }
 
-  /** The collar's texture: fabric plus a zip down the centre front if there is one. */
-  function collarCanvas(product, cut) {
-    const cv = document.createElement('canvas');
-    cv.width = 512;
-    cv.height = 64;
-    const ctx = cv.getContext('2d');
-    const rib = cut.neck === 'crew' || cut.neck === 'polo' || (cut.neck === 'stand' && cut.knit !== 'twill' && cut.knit !== 'fleece');
-    ctx.fillStyle = product.trim || (rib && !product.panel && cut.neck === 'crew' ? shade(product.color, -0.07) : product.color);
-    ctx.fillRect(0, 0, 512, 64);
-    if (product.tipping) {
-      // Tipped collar: two thin stripes near the edge.
-      ctx.fillStyle = product.tipping;
-      ctx.fillRect(0, 50, 512, 4);
-      ctx.fillRect(0, 57, 512, 3);
+  /** Smooth normals of a reflected mesh (hence the sign). */
+  function normalsOf(P, tri, count, N) {
+    N.fill(0);
+    for (let t = 0; t < count; t += 3) {
+      const a = tri[t] * 3;
+      const b = tri[t + 1] * 3;
+      const c = tri[t + 2] * 3;
+      const ux = P[b] - P[a];
+      const uy = P[b + 1] - P[a + 1];
+      const uz = P[b + 2] - P[a + 2];
+      const vx = P[c] - P[a];
+      const vy = P[c + 1] - P[a + 1];
+      const vz = P[c + 2] - P[a + 2];
+      const nx = uz * vy - uy * vz;
+      const ny = ux * vz - uz * vx;
+      const nz = uy * vx - ux * vy;
+      N[a] += nx; N[a + 1] += ny; N[a + 2] += nz;
+      N[b] += nx; N[b + 1] += ny; N[b + 2] += nz;
+      N[c] += nx; N[c + 1] += ny; N[c + 2] += nz;
     }
-    if (cut.zip) {
-      ctx.fillStyle = 'rgba(20,20,20,0.8)';
-      ctx.fillRect(250, 0, 12, 64);
+    for (let i = 0; i < N.length; i += 3) {
+      const l = Math.hypot(N[i], N[i + 1], N[i + 2]) || 1;
+      N[i] /= l;
+      N[i + 1] /= l;
+      N[i + 2] /= l;
     }
-    return { cv, rib };
   }
 
-  /* --------------------------------------------------------------- the rig */
+  /** Working buffers and a mesh for one garment or body. */
+  function makePiece(src, material, isBody) {
+    const { meta } = src;
+    const n = meta.points;
+    const nv = isBody ? n : meta.verts;
+    const p = {
+      ...src,
+      bmat: new Float32Array(meta.bones.length * 12),
+      P: new Float32Array(n * 3),
+      N: new Float32Array(n * 3),
+      sideL: new Float32Array(n),
+    };
+    for (let i = 0; i < n; i++) p.sideL[i] = smooth(-14, 14, src.rest[i * 3]);
+    const geo = new T.BufferGeometry();
+    p.pos = isBody ? p.P : new Float32Array(nv * 3);
+    p.nor = isBody ? p.N : new Float32Array(nv * 3);
+    const dyn = (arr, k) => new T.BufferAttribute(arr, k).setUsage(T.DynamicDrawUsage);
+    geo.setAttribute('position', dyn(p.pos, 3));
+    geo.setAttribute('normal', dyn(p.nor, 3));
+    // Reflection turns every triangle inside out; wind them back.
+    const idx = new Uint16Array(src.t.length);
+    for (let i = 0; i < idx.length; i += 3) {
+      idx[i] = src.t[i];
+      idx[i + 1] = src.t[i + 2];
+      idx[i + 2] = src.t[i + 1];
+    }
+    geo.setIndex(new T.BufferAttribute(idx, 1));
+    if (isBody) {
+      p.tri = src.t;
+      p.triCount = src.t.length;
+    } else {
+      const uv = new Float32Array(nv * 2);
+      for (let i = 0; i < uv.length; i++) uv[i] = src.uv[i] / 65535;
+      geo.setAttribute('uv', new T.BufferAttribute(uv, 2));
+      p.col = new Float32Array(nv * 3).fill(1);
+      geo.setAttribute('color', dyn(p.col, 3));
+      p.tri = new Uint16Array(src.t.length);
+      let flat = 0;
+      for (let i = 0; i < src.t.length; i += 3) {
+        const [a, b, c] = [src.t[i], src.t[i + 1], src.t[i + 2]];
+        // Folded edges come last and don't shape the normals.
+        if (src.sg[a] > 0 && src.sg[b] > 0 && src.sg[c] > 0 && !src.off[a] && flat === i) flat = i + 3;
+        p.tri[i] = src.src[a];
+        p.tri[i + 1] = src.src[b];
+        p.tri[i + 2] = src.src[c];
+      }
+      p.triCount = flat;
+      p.shade = new Float32Array(n);
+    }
+    p.mesh = new T.Mesh(geo, material);
+    p.mesh.frustumCulled = false;
+    return p;
+  }
 
-  const TMP = {};
+  /* -------------------------------------------------------------- studio */
 
-  /** A soft studio for reflections: a dim room with a big softbox overhead. */
   function studioEnvironment(renderer) {
     const room = new T.Scene();
-    const box = new T.Mesh(new T.BoxGeometry(10, 10, 10), new T.MeshBasicMaterial({ color: 0x5a5650, side: T.BackSide }));
-    room.add(box);
+    room.add(new T.Mesh(new T.BoxGeometry(10, 10, 10), new T.MeshBasicMaterial({ color: 0x4c4945, side: T.BackSide })));
     const panel = (w, h, x, y, z, ry, rx, c) => {
       const m = new T.Mesh(new T.PlaneGeometry(w, h), new T.MeshBasicMaterial({ color: c, side: T.DoubleSide }));
       m.position.set(x, y, z);
       m.rotation.set(rx, ry, 0);
       room.add(m);
     };
-    panel(6, 3, 0, 4.9, 1, 0, Math.PI / 2, 0xffffff); // overhead softbox
-    panel(3, 5, -4.9, 1, 2, Math.PI / 2, 0, 0xfff2e0); // warm key, left
-    panel(2, 5, 4.9, 0.5, -1, -Math.PI / 2, 0, 0xd8e4ff); // cool fill, right
-    panel(8, 2, 0, -4.9, 0, 0, -Math.PI / 2, 0x3a352f); // floor bounce
+    panel(7, 4, 0, 4.9, 1, 0, Math.PI / 2, 0xffffff);
+    panel(4, 6, -4.9, 1, 1.5, Math.PI / 2, 0, 0xfff4e6);
+    panel(2, 6, 4.9, 0.5, -1, -Math.PI / 2, 0, 0xc9d6ee);
+    panel(8, 2, 0, -4.9, 0, 0, -Math.PI / 2, 0x3a352f);
     const pmrem = new T.PMREMGenerator(renderer);
     const tex = pmrem.fromScene(room, 0.04).texture;
     pmrem.dispose();
     return tex;
   }
 
-  /** A critically-ish damped spring, per component. */
-  function spring(state, target, dt, omega = 9, zeta = 0.42) {
-    const k = omega * omega;
-    const c = 2 * zeta * omega;
-    for (const ax of ['x', 'y', 'z']) {
-      const a = -k * (state.p[ax] - target[ax]) - c * state.v[ax];
-      state.v[ax] += a * dt;
-      state.p[ax] += state.v[ax] * dt;
-    }
+  /** Turn a height canvas into a normal map on the GPU. */
+  function normalMap(renderer, heightCanvas, cmWide) {
+    const src = new T.CanvasTexture(heightCanvas);
+    src.flipY = false;
+    src.generateMipmaps = false;
+    src.minFilter = T.LinearFilter;
+    const w = heightCanvas.width;
+    const h = heightCanvas.height;
+    const rt = new T.WebGLRenderTarget(w, h, { generateMipmaps: true, minFilter: T.LinearMipmapLinearFilter, magFilter: T.LinearFilter, depthBuffer: false });
+    const mat = new T.ShaderMaterial({
+      uniforms: { h: { value: src }, px: { value: new T.Vector2(1 / w, 1 / h) }, k: { value: (0.42 * w) / cmWide / 2 } },
+      vertexShader: 'varying vec2 u; void main(){ u = uv; gl_Position = vec4(position.xy, 0., 1.); }',
+      fragmentShader: `varying vec2 u; uniform sampler2D h; uniform vec2 px; uniform float k;
+        float H(float x, float y){ return texture2D(h, u + px * vec2(x, y)).r; }
+        void main(){
+          float dx = (H(1.,0.) - H(-1.,0.)) * .6 + (H(1.,1.) - H(-1.,1.) + H(1.,-1.) - H(-1.,-1.)) * .2;
+          float dy = (H(0.,1.) - H(0.,-1.)) * .6 + (H(1.,1.) - H(1.,-1.) + H(-1.,1.) - H(-1.,-1.)) * .2;
+          gl_FragColor = vec4(normalize(vec3(-dx * k, -dy * k, 1.)) * .5 + .5, 1.);
+        }`,
+      depthTest: false,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    const scene = new T.Scene();
+    const quad = new T.Mesh(new T.PlaneGeometry(2, 2), mat);
+    quad.frustumCulled = false;
+    scene.add(quad);
+    const was = renderer.getRenderTarget();
+    renderer.setRenderTarget(rt);
+    renderer.render(scene, new T.Camera());
+    renderer.setRenderTarget(was);
+    quad.geometry.dispose();
+    mat.dispose();
+    src.dispose();
+    rt.texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    return rt;
   }
+
+  const small = () => Math.min(screen.width, screen.height) < 600;
 
   class Wear3D {
     static load() {
-      return loadThree();
+      return load();
     }
 
     static get ready() {
-      return Boolean(T);
+      return Boolean(T && BODY);
     }
 
-    constructor() {
+    /** opts.texture: texture size; opts.shadow: shadow map size. */
+    constructor(opts = {}) {
       if (!T) throw new Error('Three.js is not loaded');
-      TMP.a = new T.Vector3();
-      TMP.y = new T.Vector3(0, 1, 0);
-
+      this.texSize = opts.texture || (small() ? 2048 : 3072);
       this.renderer = new T.WebGLRenderer({ alpha: true, antialias: true, premultipliedAlpha: true, powerPreference: 'high-performance' });
-      this.renderer.setPixelRatio(1);
-      this.renderer.setClearColor(0x000000, 0);
-      this.renderer.toneMapping = T.NeutralToneMapping ?? T.ACESFilmicToneMapping;
-      this.renderer.toneMappingExposure = 1.18;
-      this.canvas = this.renderer.domElement;
-      this.maxAniso = this.renderer.capabilities.getMaxAnisotropy();
+      const R = this.renderer;
+      R.setPixelRatio(1);
+      R.setClearColor(0x000000, 0);
+      R.toneMapping = T.LinearToneMapping;
+      R.toneMappingExposure = 0.92;
+      R.shadowMap.enabled = true;
+      R.shadowMap.type = T.PCFSoftShadowMap;
+      this.texSize = Math.min(this.texSize, R.capabilities.maxTextureSize);
+      this.canvas = R.domElement;
 
       this.scene = new T.Scene();
-      this.scene.environment = studioEnvironment(this.renderer);
+      this.scene.environment = studioEnvironment(R);
       this.camera = new T.OrthographicCamera(0, 1, 0, -1, -1e5, 1e5);
-      this.camera.position.set(0, 0, 0);
-
-      // Key light from above-left, a sky/ground fill, a cool rim from behind.
-      this.lights = {
-        hemi: new T.HemisphereLight(0xfffaf0, 0x4a443c, 0.55),
-        key: new T.DirectionalLight(0xffffff, 1.55),
-        rim: new T.DirectionalLight(0xdfe8ff, 0.45),
-      };
-      this.lights.key.position.set(-0.35, 0.6, 1);
-      this.lights.rim.position.set(0.8, 0.3, -0.7);
-      for (const l of Object.values(this.lights)) this.scene.add(l);
+      const key = new T.DirectionalLight(0xffffff, 2.1);
+      key.castShadow = true;
+      key.shadow.mapSize.setScalar(opts.shadow || (small() ? 1024 : 2048));
+      key.shadow.radius = 5;
+      this.lights = { hemi: new T.HemisphereLight(0xfffaf2, 0x6b6258, 0.35), key, rim: new T.DirectionalLight(0xdfe8ff, 0.7) };
+      this.scene.add(this.lights.hemi, key, key.target, this.lights.rim);
       this.light = { gain: 1, tint: new T.Color(1, 1, 1) };
+      this.setLighting(1, null);
+
+      this.ghost = new T.MeshBasicMaterial({ colorWrite: false });
+      this.form = new T.MeshPhysicalMaterial({ color: 0xd9d2c6, roughness: 0.62, sheen: 0.3, sheenRoughness: 0.6, envMapIntensity: 0.85 });
+      this.body = makePiece(BODY, this.ghost, true);
+      this.body.mesh.renderOrder = -1;
+      this.body.mesh.castShadow = this.body.mesh.receiveShadow = true;
+      this.body.shrink = new Uint8Array(BODY.meta.points);
+      this.scene.add(this.body.mesh);
 
       this.garment = null;
       this.key = '';
       this.dyn = null;
-      this._buildOccluders();
-      this._buildMannequin();
     }
 
     /**
@@ -1000,378 +512,159 @@
      * the room's average colour, which gently colours the lights.
      */
     setLighting(gain, rgb) {
-      this.light.gain = clamp(gain, 0.45, 1.4);
+      const L = this.light;
+      L.gain = clamp(gain, 0.45, 1.4);
       if (rgb) {
         const m = Math.max(rgb[0], rgb[1], rgb[2], 1);
-        this.light.tint.setRGB(0.7 + 0.3 * (rgb[0] / m), 0.7 + 0.3 * (rgb[1] / m), 0.7 + 0.3 * (rgb[2] / m));
+        L.tint.setRGB(0.7 + 0.3 * (rgb[0] / m), 0.7 + 0.3 * (rgb[1] / m), 0.7 + 0.3 * (rgb[2] / m));
       } else {
-        this.light.tint.setRGB(1, 1, 1);
+        L.tint.setRGB(1, 1, 1);
       }
       const { hemi, key, rim } = this.lights;
-      const g = this.light.gain;
-      hemi.intensity = 0.55 * g;
-      key.intensity = 1.55 * g;
-      rim.intensity = 0.45 * g;
-      key.color.copy(this.light.tint);
-      hemi.color.copy(this.light.tint);
-      this.scene.environmentIntensity = 0.9 * g;
+      hemi.intensity = 0.35 * L.gain;
+      key.intensity = 2.3 * L.gain;
+      rim.intensity = 0.7 * L.gain;
+      key.color.copy(L.tint);
+      hemi.color.copy(L.tint);
+      this.scene.environmentIntensity = 0.74 * L.gain;
     }
 
     /* ---------------------------------------------------------- garment */
 
+    /** Put a top on. Resolves once it is ready; the last one stays on until then. */
     setProduct(product) {
-      const key = product ? `${product.id}|${product.kind}|${product._v || 0}` : '';
-      if (key === this.key) return;
+      const key = product ? `${product.id}|${product._v || 0}` : '';
+      if (key === this.key) return this.pending || Promise.resolve();
       this.key = key;
-      this.dyn = null;
-      if (this.garment) this._disposeGarment();
-      if (product) this.garment = this._buildGarment(product);
-    }
-
-    _tex(canvas, color = true) {
-      const t = new T.CanvasTexture(canvas);
-      t.flipY = false;
-      t.wrapS = t.wrapT = T.RepeatWrapping;
-      t.anisotropy = this.maxAniso;
-      if (color) t.colorSpace = T.SRGBColorSpace;
-      t.needsUpdate = true;
-      return t;
-    }
-
-    _fabric(map, normalKind, normalRepeat, extra = {}) {
-      const nmap = this._tex(normalTile(normalKind), false);
-      nmap.repeat.set(normalRepeat[0], normalRepeat[1]);
-      const matte = normalKind === 'fleece' || normalKind === 'knit';
-      return new T.MeshPhysicalMaterial({
-        map,
-        normalMap: nmap,
-        normalScale: new T.Vector2(0.6, 0.6),
-        roughness: matte ? 0.98 : 0.86,
-        metalness: 0,
-        sheen: matte ? 1 : 0.7,
-        sheenRoughness: 0.55,
-        sheenColor: new T.Color(0xffffff).multiplyScalar(0.4),
-        envMapIntensity: 0.8,
-        side: T.DoubleSide,
-        ...extra,
+      if (!product) {
+        this._swap(null);
+        return Promise.resolve();
+      }
+      this.pending = loadData(fileFor(product)).then((src) => {
+        if (this.key === key) this._swap(this._build(product, src));
       });
+      this.pending.catch((err) => {
+        console.warn(err);
+        if (this.key === key) this.key = '';
+      });
+      return this.pending;
     }
 
-    _buildGarment(product) {
-      const cut = cutFor(product);
-      const texH = CAP_LEN + NOMINAL_TORSO * (1 + cut.hem);
-      const capV = CAP_LEN / texH;
-      const textures = [];
-      const materials = [];
-      const keep = (x, list) => (list.push(x), x);
-
-      // Torso.
-      const torsoMap = keep(this._tex(torsoCanvas(product, cut)), textures);
-      const torsoMat = keep(this._fabric(torsoMap, cut.knit, [CIRCUMFERENCE / STITCH, texH / STITCH], { vertexColors: true }), materials);
-      const torsoGeo = addColors(gridGeometry(NCAP + NBODY, NU, (r, c) => [
-        c / NU,
-        r < NCAP ? (r / NCAP) * capV : capV + (1 - capV) * ((r - NCAP) / NBODY),
-      ]));
-      const torso = new T.Mesh(torsoGeo, torsoMat);
-
-      // Sleeves share one tileable fabric texture.
-      const tileProduct = product.panel ? { color: product.color, accent: product.accent } : product;
-      const sleeveTile = patternTile(tileProduct);
-      const sleeveLen = cut.sleeve === 'short' ? 0.4 : 1.7;
-      const sleeveMap = keep(this._tex(sleeveTile), textures);
-      sleeveMap.repeat.set(1.26, sleeveLen);
-      const sleeveMat = keep(this._fabric(sleeveMap, cut.knit, [1.26 / STITCH, sleeveLen / STITCH], { vertexColors: true }), materials);
-      const rows = cut.sleeve === 'short' ? 16 : 44;
-      const sleeves = [0, 1].map(() => new T.Mesh(addColors(gridGeometry(rows, SLEEVE_COLS, (r, c) => [c / SLEEVE_COLS, r / rows])), sleeveMat));
-
-      // Cuffs or armbands.
-      let cuffs = [];
-      if (cut.cuff && cut.cuff !== 'plain') {
-        const rib = cut.cuff === 'rib';
-        const cuffTile = document.createElement('canvas');
-        cuffTile.width = cuffTile.height = 8;
-        const cctx = cuffTile.getContext('2d');
-        cctx.fillStyle = product.trim || (rib ? shade(product.color, -0.08) : product.color);
-        cctx.fillRect(0, 0, 8, 8);
-        const cuffMap = keep(this._tex(cuffTile), textures);
-        const cuffMat = keep(this._fabric(cuffMap, rib ? 'rib' : cut.knit, [rib ? 1.26 / 0.04 : 20, 2]), materials);
-        cuffs = [0, 1].map(() => new T.Mesh(gridGeometry(3, SLEEVE_COLS, (r, c) => [c / SLEEVE_COLS, r / 3]), cuffMat));
-      }
-
-      // Collar.
-      let collar = null;
-      if (cut.neck) {
-        const { cv, rib } = collarCanvas(product, cut);
-        const collarMap = keep(this._tex(cv), textures);
-        const collarMat = keep(this._fabric(collarMap, rib ? 'rib' : cut.knit, [rib ? 40 : 20, 3]), materials);
-        const folded = cut.neck === 'polo' || cut.neck === 'shirt';
-        const cols = 72;
-        const rowsN = folded ? 4 : 2;
-        collar = new T.Mesh(gridGeometry(rowsN, cols, (r, c) => [c / cols, r / rowsN]), collarMat);
-        collar.geometry.userData.folded = folded;
-      }
-
-      const group = new T.Group();
-      for (const m of [torso, ...sleeves, ...cuffs, collar].filter(Boolean)) {
-        m.frustumCulled = false;
-        group.add(m);
-      }
-      this.scene.add(group);
-      return { product, cut, group, torso, sleeves, cuffs, collar, textures, materials };
+    _build(product, src) {
+      const art = Level.cloth.paint(product, src.meta, this.texSize);
+      const map = new T.CanvasTexture(art.color);
+      map.flipY = false;
+      map.colorSpace = T.SRGBColorSpace;
+      map.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
+      const rt = normalMap(this.renderer, art.height, src.meta.size[0]);
+      const { rough, sheen } = art.cloth;
+      const c = new T.Color(product.color);
+      const dark = 1 - Math.min(1, Level.cloth.luminance(product.color) / 0.4);
+      const material = new T.MeshPhysicalMaterial({
+        map,
+        normalMap: rt.texture,
+        normalScale: new T.Vector2(1, 1),
+        roughness: rough,
+        sheen: Math.min(1, sheen + 0.35 * dark),
+        sheenRoughness: 0.5,
+        sheenColor: c.clone().lerp(new T.Color(1, 1, 1), 0.3 - 0.12 * dark),
+        specularIntensity: rough > 0.8 ? 0.35 : 0.8,
+        vertexColors: true,
+        side: T.DoubleSide,
+        shadowSide: T.DoubleSide,
+      });
+      const g = makePiece(src, material, false);
+      g.mesh.castShadow = g.mesh.receiveShadow = true;
+      g.free = () => {
+        map.dispose();
+        rt.dispose();
+        material.dispose();
+        g.mesh.geometry.dispose();
+      };
+      return g;
     }
 
-    _disposeGarment() {
-      const g = this.garment;
-      this.scene.remove(g.group);
-      g.group.traverse((o) => o.geometry?.dispose());
-      for (const t of g.textures) t.dispose();
-      for (const m of g.materials) {
-        m.normalMap?.dispose();
-        m.dispose();
+    _swap(g) {
+      if (this.garment) {
+        this.scene.remove(this.garment.mesh);
+        this.garment.free();
       }
-      this.garment = null;
+      this.garment = g;
+      this.dyn = null;
+      const sh = this.body.shrink.fill(0);
+      if (g) {
+        this.scene.add(g.mesh);
+        // Pull the hidden body in a little wherever cloth covers it.
+        for (let i = 0; i < sh.length; i++) sh[i] = g.cover[i];
+      }
     }
 
-    /** Secondary motion: how far the hem lags behind a turn and a step. */
-    _dynamics(F, now) {
-      const yaw = Math.atan2(F.fwdS.x, F.fwdS.z);
-      const hip = F.hemC;
+    /** Loose cloth lags behind the body, overshoots a little and settles. */
+    _swing(g, now, kx) {
+      const { P } = g;
+      const n = P.length;
       const d = this.dyn;
       const dt = d ? (now - d.t) / 1000 : 0;
-      if (!d || dt > 0.25 || dt <= 0) {
-        this.dyn = { t: now, yaw: { p: V(yaw), v: V() }, pos: { p: { ...hip }, v: V() } };
+      if (!d || d.X.length !== n || dt > 0.25 || dt <= 0) {
+        this.dyn = { t: now, X: Float32Array.from(P), V: new Float32Array(n) };
         return;
       }
       d.t = now;
-      // Unwrap the yaw so a spin past ±180° doesn't snap.
-      let target = yaw;
-      while (target - d.yaw.p.x > Math.PI) target -= 2 * Math.PI;
-      while (target - d.yaw.p.x < -Math.PI) target += 2 * Math.PI;
-      const steps = Math.ceil(dt / (1 / 120));
-      for (let i = 0; i < steps; i++) {
-        spring(d.yaw, V(target), dt / steps, 8, 0.38);
-        spring(d.pos, hip, dt / steps, 10, 0.4);
+      const steps = Math.max(1, Math.ceil(dt * 90));
+      const h = dt / steps;
+      const { X, V } = d;
+      const max = 4.5 * kx;
+      for (let i = 0; i < n; i += 3) {
+        const a = g.loose[i / 3] / 255;
+        // Tight cloth is stiffer: it catches up sooner.
+        const om = 17 - 7 * a;
+        const k = om * om;
+        const c = 2 * 0.42 * om;
+        for (let j = i; j < i + 3; j++) {
+          let x = X[j];
+          let v = V[j];
+          for (let s = 0; s < steps; s++) {
+            v += (-k * (x - P[j]) - c * v) * h;
+            x += v * h;
+          }
+          X[j] = x;
+          V[j] = v;
+          P[j] += clamp((x - P[j]) * a * 0.9, -max, max);
+        }
       }
-      F.twist = clamp(d.yaw.p.x - target, -0.55, 0.55);
-      const sway = sub(d.pos.p, hip);
-      sway.y *= 0.2;
-      const m = len(sway);
-      const max = 0.12 * F.sw;
-      F.sway = m > max ? mul(sway, max / m) : sway;
     }
 
-    _updateGarment(F) {
+    _updateGarment(F, now) {
       const g = this.garment;
-      const { cut } = g;
-      fillTorso(F, g.torso.geometry, true);
-
-      F.arms.forEach((arm, i) => {
-        const { pts, elbowAt } = armPath(F, arm, cut);
-        const sleeve = g.sleeves[i].geometry;
-        const { out, total } = resample(pts, sleeve.userData.rows);
-        const radius = sleeveRadius(F, cut, elbowAt);
-        const inward = mul(F.sideS, -arm.sign);
-        fillTube(F, sleeve, out, radius, total, { folds: cut.sleeve, inward });
-        arm.sleeveEnd = out[out.length - 1].p;
-        if (g.cuffs[i]) {
-          const cuff = g.cuffs[i].geometry;
-          const band = cut.sleeve === 'short' ? 0.06 : cut.cuff === 'shirt' ? 0.17 : 0.12;
-          const from = clamp(1 - (band * F.sw) / total, 0, 1);
-          const { out: cOut } = resample(pts, cuff.userData.rows, from, 1);
-          fillTube(F, cuff, cOut, (s, t) => radius(s, t) * 1.07, total);
-        }
-      });
-
-      if (g.collar) this._updateCollar(F, cut, g.collar.geometry);
-    }
-
-    _updateCollar(F, cut, geo) {
-      const pos = geo.attributes.position.array;
-      const { cols } = geo.userData;
-      const R0 = capRing(F, 0);
-      const sw = F.sw;
-      let i = 0;
-      if (geo.userData.folded) {
-        // Rows: neckline, fold line on top of the stand, a rounded roll, and
-        // the outer edge lying on the shoulders, ending in points at the front.
-        const gap = cut.neck === 'polo' ? 0.2 : 0.09;
-        const standH = (cut.neck === 'polo' ? 0.085 : 0.095) * sw;
-        const rowsPts = [[], [], [], [], []];
-        for (let c = 0; c <= cols; c++) {
-          const phi = gap + ((2 * Math.PI - 2 * gap) * c) / cols;
-          const fromFront = Math.min(phi, 2 * Math.PI - phi);
-          const front = 1 - smooth(gap, gap + 1.2, fromFront);
-          const base = ringPoint(F, R0, phi, 1.02, 0, F.dip);
-          const fold = ringPoint(F, R0, phi, 1.01, standH, F.dip * 0.6);
-          const al = 0.52 + (cut.neck === 'shirt' ? 0.36 : 0.3) * front;
-          const Rc = capRing(F, al);
-          const out = ringPoint(F, Rc, phi, 1.02, 0.028 * sw, F.dip * (1 - smooth(0, 0.6, al)));
-          const radial = ortho(sub(out, R0.c), F.up, F.fwdS);
-          const roll = add(add(lerp(fold, out, 0.35), mul(radial, 0.03 * sw)), mul(F.up, 0.012 * sw));
-          const mid2 = add(lerp(fold, out, 0.72), mul(radial, 0.012 * sw));
-          rowsPts[0].push(base);
-          rowsPts[1].push(fold);
-          rowsPts[2].push(roll);
-          rowsPts[3].push(mid2);
-          rowsPts[4].push(out);
-        }
-        for (const row of rowsPts) for (const p of row) writePoint(pos, i++, p);
-        finish(geo, false);
-        return;
+      skin(g, F.M, F.pose, g.P);
+      this._swing(g, now, F.kx);
+      normalsOf(g.P, g.tri, g.triCount, g.N);
+      const n = g.meta.points;
+      // Baked soft shadow, for the pose the arms are in.
+      const { shade, ao, sideL } = g;
+      const poses = ['rest', ...g.meta.poses];
+      const act = poses.map((k, i) => [i * n, F.pose.L[k] || 0, F.pose.R[k] || 0]).filter((a) => a[1] + a[2] > 0.01);
+      for (let i = 0; i < n; i++) {
+        let v = 0;
+        for (const [o, l, r] of act) v += ao[o + i] * (sideL[i] * l + (1 - sideL[i]) * r);
+        shade[i] = 0.24 + 0.76 * Math.pow(Math.min(1, v / 230), 1.1);
       }
-      const stand = cut.neck === 'stand';
-      const rowsN = geo.userData.rows;
-      for (let r = 0; r <= rowsN; r++) {
-        const t = r / rowsN;
-        for (let c = 0; c <= cols; c++) {
-          const phi = (c / cols - 0.5) * 2 * Math.PI;
-          // A rib band that rolls slightly outward at its top edge.
-          const scale = stand ? 1 - 0.07 * t : 1 + 0.03 * Math.sin(Math.PI * t) - 0.05 * t;
-          const p = ringPoint(F, R0, phi, scale, (stand ? 0.14 : 0.055) * sw * t, F.dip * (1 - (stand ? 0.7 : 0.1) * t));
-          writePoint(pos, i++, p);
-        }
+      const { src, off, sg, pos, nor, col, P, N } = g;
+      const k = F.kx / 200;
+      for (let i = 0, i3 = 0; i < src.length; i++, i3 += 3) {
+        const s = src[i] * 3;
+        const o = off[i] * k;
+        const m = sg[i];
+        pos[i3] = P[s] + N[s] * o;
+        pos[i3 + 1] = P[s + 1] + N[s + 1] * o;
+        pos[i3 + 2] = P[s + 2] + N[s + 2] * o;
+        nor[i3] = N[s] * m;
+        nor[i3 + 1] = N[s + 1] * m;
+        nor[i3 + 2] = N[s + 2] * m;
+        col[i3] = col[i3 + 1] = col[i3 + 2] = m < 0 ? shade[src[i]] * 0.6 : shade[src[i]];
       }
-      finish(geo);
-    }
-
-    /* -------------------------------------------------------- occluders */
-
-    // Invisible shapes for the parts of the body that should hide the shirt:
-    // the head and neck behind the collar, and forearms and hands in front of
-    // the body. They write depth only, so the camera image shows through.
-    _buildOccluders() {
-      const mat = new T.MeshBasicMaterial({ colorWrite: false });
-      const cyl = new T.CylinderGeometry(1, 1, 1, 16, 1, true);
-      const sph = new T.SphereGeometry(1, 16, 12);
-      this.occ = { group: new T.Group(), cyls: [], sphs: [] };
-      for (let i = 0; i < 6; i++) this.occ.cyls.push(new T.Mesh(cyl, mat));
-      for (let i = 0; i < 8; i++) this.occ.sphs.push(new T.Mesh(sph, mat));
-      for (const m of [...this.occ.cyls, ...this.occ.sphs]) {
-        m.renderOrder = -1;
-        m.frustumCulled = false;
-        this.occ.group.add(m);
-      }
-      this.scene.add(this.occ.group);
-    }
-
-    _placeCyl(mesh, a, b, r) {
-      const d = sub(b, a);
-      const l = len(d);
-      mesh.visible = l > 1e-3 && r > 0;
-      if (!mesh.visible) return;
-      const m = mid(a, b);
-      mesh.position.set(m.x, m.y, m.z);
-      mesh.scale.set(r, l, r);
-      TMP.a.set(d.x / l, d.y / l, d.z / l);
-      mesh.quaternion.setFromUnitVectors(TMP.y, TMP.a);
-    }
-
-    _placeSph(mesh, c, r, sx = 1, sy = 1, sz = 1) {
-      mesh.visible = r > 0;
-      mesh.position.set(c.x, c.y, c.z);
-      mesh.scale.set(r * sx, r * sy, r * sz);
-    }
-
-    /** Orient a mesh by a body frame (side, up, forward). */
-    _orient(mesh, F) {
-      TMP.m ??= new T.Matrix4();
-      TMP.m.makeBasis(
-        new T.Vector3(F.sideS.x, F.sideS.y, F.sideS.z),
-        new T.Vector3(F.up.x, F.up.y, F.up.z),
-        new T.Vector3(F.fwdS.x, F.fwdS.y, F.fwdS.z),
-      );
-      mesh.quaternion.setFromRotationMatrix(TMP.m);
-    }
-
-    _updateOccluders(F) {
-      const { cyls, sphs } = this.occ;
-      for (const m of [...cyls, ...sphs]) m.visible = false;
-      const sw = F.sw;
-      let ci = 0;
-      let si = 0;
-      if (F.head) {
-        const hc = mid(F.head.l, F.head.r);
-        const hr = Math.max(0.29 * sw, dist(F.head.l, F.head.r) * 0.62);
-        this._placeSph(sphs[si++], hc, hr);
-        const neckBase = add(F.Sm, add(mul(F.up, 0.12 * sw), mul(F.fwdS, -0.05 * sw)));
-        this._placeCyl(cyls[ci++], neckBase, hc, 0.13 * sw);
-      }
-      const short = this.garment?.cut.sleeve === 'short';
-      for (const arm of F.arms) {
-        const r = 0.09 * sw;
-        if (short && arm.sleeveEnd) {
-          this._placeCyl(cyls[ci++], arm.sleeveEnd, arm.e, 0.1 * sw);
-        }
-        this._placeCyl(cyls[ci++], arm.e, arm.w, r);
-        this._placeSph(sphs[si++], arm.e, r);
-        this._placeSph(sphs[si++], arm.w, r * 0.9);
-        if (arm.hand) this._placeSph(sphs[si++], mid(arm.w, arm.hand), 0.12 * sw);
-      }
-    }
-
-    /* -------------------------------------------------------- mannequin */
-
-    _buildMannequin() {
-      // A matte, slightly warm display form with tapered limbs.
-      const skin = new T.MeshPhysicalMaterial({
-        color: 0xd8cebd, roughness: 0.55, metalness: 0, clearcoat: 0.25, clearcoatRoughness: 0.5, envMapIntensity: 0.9,
-      });
-      const taper = (top, bottom) => new T.CylinderGeometry(top, bottom, 1, 32, 1, false);
-      const sph = new T.SphereGeometry(1, 40, 28);
-      const mk = (g) => {
-        const m = new T.Mesh(g, skin);
-        m.frustumCulled = false;
-        return m;
-      };
-      const torsoGeo = gridGeometry(NCAP + NBODY, NU, (r, c) => [c / NU, r / (NCAP + NBODY)]);
-      this.manq = {
-        group: new T.Group(),
-        torso: mk(torsoGeo),
-        neck: mk(taper(0.86, 1)),
-        upper: [mk(taper(1, 0.78)), mk(taper(1, 0.78))],
-        fore: [mk(taper(1, 0.72)), mk(taper(1, 0.72))],
-        legs: [mk(taper(1, 0.62)), mk(taper(1, 0.62))],
-        sphs: Array.from({ length: 12 }, () => mk(sph)),
-      };
-      const M = this.manq;
-      M.group.add(M.torso, M.neck, ...M.upper, ...M.fore, ...M.legs, ...M.sphs);
-      M.group.visible = false;
-      this.scene.add(M.group);
-    }
-
-    _updateMannequin(body) {
-      const M = makeFrame(body, { bulk: 0.9, hem: 0.12, dip: 0, neck: 'mannequin' }, { width: 1, length: 1, lift: 0 });
-      if (!M) return null;
-      M.neckR = 0.15 * M.sw;
-      fillTorso(M, this.manq.torso.geometry, false);
-      const Q = this.manq;
-      const sw = M.sw;
-      let si = 0;
-      // Cylinders run from their +y end (top radius) to -y: place a→b with a at the top.
-      const limb = (mesh, a, b, r) => this._placeCyl(mesh, b, a, r);
-      const head = M.head ? mid(M.head.l, M.head.r) : add(M.Sm, mul(M.up, 0.62 * sw));
-      limb(Q.neck, add(head, mul(M.up, -0.12 * sw)), add(M.Sm, mul(M.up, 0.08 * sw)), 0.15 * sw);
-      const hs = Q.sphs[si++];
-      this._placeSph(hs, add(head, mul(M.up, 0.05 * sw)), sw, 0.245, 0.33, 0.29);
-      this._orient(hs, M);
-      M.arms.forEach((arm, i) => {
-        this._placeSph(Q.sphs[si++], arm.s, 0.1 * sw);
-        limb(Q.upper[i], arm.s, arm.e, 0.105 * sw);
-        this._placeSph(Q.sphs[si++], arm.e, 0.082 * sw);
-        limb(Q.fore[i], arm.e, arm.w, 0.085 * sw);
-        const hand = arm.hand ? mid(arm.w, arm.hand) : add(arm.w, mul(norm(sub(arm.w, arm.e)), 0.1 * sw));
-        const hm = Q.sphs[si++];
-        this._placeSph(hm, hand, 0.1 * sw, 0.62, 1.2, 0.42);
-        this._orient(hm, M);
-      });
-      // Legs, running off the bottom of the frame.
-      [M.Lh, M.Rh].forEach((h, i) => {
-        const top = add(add(h, mul(M.up, 0.02 * sw)), mul(M.sideS, (i ? -1 : 1) * 0.03 * sw));
-        limb(Q.legs[i], top, add(h, mul(M.up, -4 * sw)), 0.175 * sw);
-        this._placeSph(Q.sphs[si++], top, 0.175 * sw);
-      });
-      for (; si < Q.sphs.length; si++) Q.sphs[si].visible = false;
-      return M;
+      const at = g.mesh.geometry.attributes;
+      at.position.needsUpdate = at.normal.needsUpdate = at.color.needsUpdate = true;
     }
 
     /* ----------------------------------------------------------- render */
@@ -1379,45 +672,54 @@
     /**
      * Draw the garment for a body.
      * body: points in canvas pixels (y down, z towards the viewer).
-     * opts.mannequin: also draw a mannequin wearing it.
-     * opts.time: a timestamp in ms, for the cloth's secondary motion.
+     * opts.mannequin: also show the body, as a shop mannequin.
+     * opts.hollow: no body at all, so you can see inside the collar.
+     * opts.time: a timestamp in ms, for the cloth's swing.
      * Returns the WebGL canvas, or null if there was nothing to draw.
      */
     render(body, W, H, opts = {}) {
-      const fit = opts.fit || {};
       const mannequin = Boolean(opts.mannequin);
       if (!this.garment && !mannequin) return null;
-
       const scale = Math.min(1, (opts.maxSize || 1600) / Math.max(W, H));
       const rw = Math.max(1, Math.round(W * scale));
       const rh = Math.max(1, Math.round(H * scale));
-      const size = this.renderer.getSize(TMP.size || (TMP.size = new T.Vector2()));
+      const size = this.renderer.getSize((this._size ??= new T.Vector2()));
       if (size.x !== rw || size.y !== rh) this.renderer.setSize(rw, rh, false);
       const cam = this.camera;
       if (cam.right !== W || cam.bottom !== -H) {
-        cam.left = 0;
         cam.right = W;
-        cam.top = 0;
         cam.bottom = -H;
         cam.updateProjectionMatrix();
       }
 
-      let drew = false;
-      this.manq.group.visible = mannequin;
-      this.occ.group.visible = !mannequin;
-      if (mannequin) drew = Boolean(this._updateMannequin(body));
+      const bare = solve(body, {});
+      if (!bare) return null;
+      const B = this.body;
+      skin(B, bare.M, null, B.P, B.shrink);
+      B.mesh.visible = !opts.hollow;
+      B.mesh.material = mannequin ? this.form : this.ghost;
+      if (mannequin) normalsOf(B.P, B.tri, B.triCount, B.N);
+      B.mesh.geometry.attributes.position.needsUpdate = B.mesh.geometry.attributes.normal.needsUpdate = true;
 
-      if (this.garment) {
-        const F = makeFrame(body, this.garment.cut, fit);
-        this.garment.group.visible = Boolean(F);
-        if (F) {
-          this._dynamics(F, opts.time ?? performance.now());
-          this._updateGarment(F);
-          if (!mannequin) this._updateOccluders(F);
-          drew = true;
-        }
+      if (this.garment) this._updateGarment(solve(body, opts.fit || {}), opts.time ?? performance.now());
+
+      // Light from the upper left, framed tightly so shadows stay crisp.
+      const { key, rim } = this.lights;
+      const c = mid(bare.S, bare.H);
+      const r = 95 * bare.kx;
+      key.target.position.set(c[0], c[1], c[2]);
+      key.position.set(c[0] - 0.62 * r * 2, c[1] + 0.85 * r * 2, c[2] + 1.05 * r * 2);
+      rim.position.set(0.9, 0.35, -0.8);
+      const sc = key.shadow.camera;
+      if (Math.abs(sc.right - r) > r * 0.04) {
+        sc.left = sc.bottom = -r;
+        sc.right = sc.top = r;
+        sc.near = r * 0.6;
+        sc.far = r * 6;
+        sc.updateProjectionMatrix();
       }
-      if (!drew) return null;
+      key.shadow.normalBias = 0.35 * bare.kx;
+      key.shadow.bias = -0.0012;
       this.renderer.render(this.scene, cam);
       return this.canvas;
     }
