@@ -202,9 +202,10 @@ input[type='number'], input[type='search'], select { height: 44px; padding: 0 12
 }
 .card-try { position: absolute; right: 10px; bottom: 10px; min-height: 44px; }
 .card-tag { position: absolute; left: 12px; top: 12px; font-size: 14px; font-weight: 600; pointer-events: none; }
+.card-tag:empty { display: none; }
 .card h3 { margin-top: 12px; }
 .card-sub { display: flex; justify-content: space-between; gap: 12px; color: var(--ink-2); font-size: 15px; font-variant-numeric: tabular-nums; }
-.card-dots { display: flex; align-items: center; gap: 2px; margin: 6px 0 0 -5px; min-height: 28px; }
+.card-dots { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin: 6px 0 0 -5px; min-height: 28px; }
 .card-dots button { width: 28px; height: 28px; padding: 5px; border: 0; background: none; }
 .card-dots button i { display: block; width: 18px; height: 18px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.2); }
 .card-dots button[aria-current='true'] i { box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.2), 0 0 0 2px #fff, 0 0 0 4px var(--ink); }
@@ -286,8 +287,10 @@ input[type='number'], input[type='search'], select { height: 44px; padding: 0 12
   .filterbar { flex-wrap: wrap; position: static; }
   .chips { flex-basis: 100%; }
   .search, .sort { flex: 1; width: auto; }
-  .grid { grid-template-columns: 1fr 1fr; gap: 26px 8px; }
-  .card-try { right: 6px; bottom: 6px; padding: 0 12px; font-size: 15px; }
+  .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 26px 8px; }
+  .card-figure { overflow: visible; margin-bottom: 60px; }
+  .card-try { inset: auto 0 -50px; padding: 0 12px; font-size: 15px; background: var(--mist); }
+  .card-tag { left: 6px; top: 6px; padding: 3px 8px; border-radius: var(--r); background: #fff; }
   .made-head, .questions { grid-template-columns: 1fr; }
   .look img { height: 58svh; }
 }
