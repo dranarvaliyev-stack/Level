@@ -1,4 +1,5 @@
 import { EMBED } from "./base";
+import { TITLES } from "./boot";
 import { useStore, VIEWS, type View } from "@/state/store";
 import type { Lang } from "./i18n";
 
@@ -15,11 +16,14 @@ export function parsePath(path: string): { lang: Lang | null; view: View } {
   return { lang, view: VIEWS.includes(v) ? v : "home" };
 }
 
+/** The tab's title follows the section, so that history and bookmarks can be told apart. */
+export function retitle(view: View, lang: Lang) { const x = TITLES[view][lang === "az" ? 1 : 0]; document.title = view === "home" ? "SafeSteps Baku" : `${x} · SafeSteps Baku`; }
+
 /** Switch view without reloading: the map stays alive and flies instead of restarting. */
 export function go(view: View, extra: Partial<ReturnType<typeof useStore.getState>> = {}) {
   const s = useStore.getState();
   s.set({ view, menu: false, panelOpen: true, selection: null, highlight: null, timeline: { ...s.timeline, on: false }, ...extra });
-  const url = pathFor(view, s.lang);
+  const url = pathFor(view, s.lang); retitle(view, s.lang);
   if (EMBED) history.replaceState(null, "", url);
   else if (location.pathname !== url) history.pushState(null, "", url);
 }
@@ -27,7 +31,7 @@ export function setLang(lang: Lang) {
   const s = useStore.getState();
   s.set({ lang });
   try { localStorage.setItem("safesteps.lang", lang); } catch { /* private mode */ }
-  document.documentElement.lang = lang;
+  document.documentElement.lang = lang; retitle(s.view, lang);
   if (!EMBED) history.replaceState(null, "", pathFor(s.view, lang));
 }
 export function setTheme(theme: "light" | "dark") {

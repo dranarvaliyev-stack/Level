@@ -174,7 +174,7 @@ export default function Reimagine() {
                 <p className="mt-2 text-[12.5px] leading-snug text-ink3">{t("The dark tick marks today's value.", "Tünd xətt bugünkü dəyərdir.")}</p>
               </>}
             </Fold>
-            <Fold title={t("Assumptions behind the scenario", "Ssenarinin fərziyyələri")} open={active.length > 0} count={active.length || undefined}>
+            <Fold title={t("Assumptions behind the scenario", "Ssenarinin fərziyyələri")} open count={active.length || undefined}>
               <ul className="space-y-3 text-[13.5px] leading-snug">{active.map((k) => <li key={k}><b className="font-semibold">{t(IV.measures[k].en, IV.measures[k].az)}.</b> <span className="text-ink2">{t(IV.measures[k].why_en, IV.measures[k].why_az)}</span> <span className="text-ink3"><Cites ids={IV.measures[k].refs} /></span></li>)}
                 <li className="text-ink2">{t(`Cooling comes from Baku's own streets: each extra percentage point of tree canopy goes with a surface ${n(-IV.local_cooling.lst_per_canopy_pct, 2)} °C cooler. That is a link between places, not a promise for one street.`, `Sərinləmə Bakının öz küçələrindən hesablanıb: hər əlavə faiz bəndi ağac örtüyü səthin ${n(-IV.local_cooling.lst_per_canopy_pct, 2)} °C sərin olması ilə bağlıdır. Bu, yerlər arasında əlaqədir, bir küçə üçün vəd deyil.`)}</li>
                 <li className="text-ink2">{t("Only this street's own traffic changes. Cars that move to other streets are not modelled, and the city's background PM2.5 stays the same.", "Yalnız bu küçənin nəqliyyatı dəyişir. Başqa küçələrə keçən avtomobillər modelləşdirilmir, şəhərin fon PM2.5 səviyyəsi eyni qalır.")}</li>

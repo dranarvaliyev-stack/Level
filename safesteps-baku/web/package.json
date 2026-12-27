@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "start": "npx --yes serve@14 out",
+    "start": "node scripts/serve.mjs out 4173",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "e2e": "playwright test",
@@ -16,9 +16,7 @@
   },
   "dependencies": {
     "@fontsource-variable/inter": "^6.0.1",
-    "@fontsource-variable/manrope": "^6.0.0",
     "@protomaps/basemaps": "^5.7.2",
-    "echarts": "^6.1.0",
     "idb": "^8.0.4",
     "jspdf": "^4.2.1",
     "maplibre-gl": "^6.23.1",
@@ -38,6 +36,8 @@
     "@types/three": "^0.188.0",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.1.2",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "@playwright/test": "1.63.0",
+    "@axe-core/playwright": "^4.14.1"
   }
 }

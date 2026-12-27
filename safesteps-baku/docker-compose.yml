@@ -1,0 +1,24 @@
+# The whole project on one machine: database, API and site.  docker compose up --build
+services:
+  db:
+    image: postgis/postgis:17-3.5
+    environment: { POSTGRES_DB: safesteps, POSTGRES_USER: safesteps, POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-change-me}" }
+    volumes: ["db:/var/lib/postgresql/data"]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U safesteps"], interval: 5s, retries: 20 }
+  api:
+    build: { context: ., dockerfile: backend/Dockerfile }
+    env_file: [{ path: .env, required: false }]
+    environment: { DATABASE_URL: "postgresql://safesteps:${POSTGRES_PASSWORD:-change-me}@db:5432/safesteps", PHOTO_DIR: /srv/backend/photos }
+    volumes: ["photos:/srv/backend/photos"]
+    depends_on: { db: { condition: service_healthy } }
+    ports: ["8000:8000"]
+  load:   # fills the reference tables, then stops
+    build: { context: ., dockerfile: backend/Dockerfile }
+    command: ["python", "scripts/load_data.py"]
+    environment: { DATABASE_URL: "postgresql://safesteps:${POSTGRES_PASSWORD:-change-me}@db:5432/safesteps" }
+    depends_on: { api: { condition: service_healthy } }
+    restart: "no"
+  web:
+    build: { context: ., dockerfile: web/Dockerfile, args: { NEXT_PUBLIC_API_URL: "${NEXT_PUBLIC_API_URL:-http://localhost:8000}" } }
+    ports: ["3000:3000"]
+volumes: { db: {}, photos: {} }

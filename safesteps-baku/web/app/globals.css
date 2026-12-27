@@ -38,9 +38,9 @@
 :root {
   color-scheme: light;
   --bg: #f7f9f6; --panel: #ffffff; --raised: #ffffff; --sunk: #eff3ed; --line: #dfe6de; --line2: #c6d1c8;
-  --ink: #182522; --ink2: #4a5b56; --ink3: #6a7b75; --accent: #0b3d32; --accent-ink: #ffffff; --tint: #ddf4e8;
+  --ink: #182522; --ink2: #4a5b56; --ink3: #5c6d67; --accent: #0b3d32; --accent-ink: #ffffff; --tint: #ddf4e8;
   --good: #0a7f74; --ok: #2fae88; --mid: #d9ac1e; --high: #e67f27; --bad: #cf3a3a; --none: #9aa8a2;
-  --measured: #0b6b52; --modelled: #1f6a8c; --community: #a35a12; --unknown: #6a7b75;
+  --measured: #0b6b52; --modelled: #1f6a8c; --community: #a35a12; --unknown: #5c6d67;
   --float: 0 1px 2px rgb(11 61 50 / 0.08), 0 8px 24px -8px rgb(11 61 50 / 0.22);
   --r1: #d66315; --r2: #1769b5; --r3: #932a50; --r4: #0f9f7c;
 }

@@ -15,6 +15,14 @@ export function mix(a: string, b: string, t: number): string {
   const p = (h: string, i: number) => parseInt(h.slice(i, i + 2), 16);
   return `#${[1, 3, 5].map((i) => Math.round(p(a, i) + (p(b, i) - p(a, i)) * t).toString(16).padStart(2, "0")).join("")}`;
 }
+const lum = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)).reduce((a, c, i) => a + c * [0.2126, 0.7152, 0.0722][i], 0);
+const contrast = (a: string, b: string) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+/** Score colour as a background for a figure: the ink that reads better on it, and a slightly deeper shade where neither would reach 4.5 to 1. */
+export function scoreChip(v: number | null | undefined): { background: string; color: string } {
+  let c = scoreColour(v);
+  for (let i = 0; i < 12; i++) { if (contrast(c, "#182522") >= 4.5) return { background: c, color: "#182522" }; if (contrast(c, "#ffffff") >= 4.5) return { background: c, color: "#ffffff" }; c = mix(c, "#000000", 0.03); }
+  return { background: c, color: "#ffffff" };
+}
 /** Property names in the vector tiles. */
 export const TILE_KEY: Record<"cesi" | Indicator, string> = { cesi: "s", road: "r", air: "a", walk: "w", green: "g", noise: "n", light: "l", heat: "h", clean: "k" };
 

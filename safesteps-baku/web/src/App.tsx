@@ -2,7 +2,7 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { useStore, VIEWS, type View } from "@/state/store";
 import { EMBED } from "@/lib/base";
-import { parsePath } from "@/lib/nav";
+import { parsePath, retitle } from "@/lib/nav";
 import { useT, type Lang } from "@/lib/i18n";
 import { TopBar } from "@/ui/TopBar";
 import { Dock } from "@/ui/Dock";
@@ -44,7 +44,7 @@ export default function App({ lang: l0, view: v0 }: { lang: Lang; view: View }) 
       read(); addEventListener("hashchange", read); setMounted(true);
       return () => removeEventListener("hashchange", read);
     }
-    const pop = () => { const p = parsePath(location.pathname); useStore.getState().set({ view: p.view, ...(p.lang ? { lang: p.lang } : {}), selection: null, highlight: null }); };
+    const pop = () => { const p = parsePath(location.pathname); useStore.getState().set({ view: p.view, ...(p.lang ? { lang: p.lang } : {}), selection: null, highlight: null }); retitle(p.view, p.lang ?? useStore.getState().lang); };
     addEventListener("popstate", pop); setMounted(true);
     return () => removeEventListener("popstate", pop);
   }, []);

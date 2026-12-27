@@ -5,12 +5,13 @@ import csv
 import gzip
 import io
 import json
+import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 
 import numpy as np
 
-from .config import BBOX_WGS84, RAW
+from .config import BBOX_WGS84, RAW, WEB_DATA
 from .net import download, get
 
 OSM_SNAPSHOT = {
@@ -310,14 +311,21 @@ def buildings(release: str = "2026-12-16.0") -> None:
     print("overture buildings", tab.num_rows, "from", len(parts), "files of", len(keys))
 
 
+def basemap(build: str = "20261225") -> None:
+    """Cut the background map of Greater Baku out of a daily Protomaps build. Old builds are deleted after some days: pass a newer date then."""
+    out = WEB_DATA / "basemap.pmtiles"
+    w, s, e, n = 49.2, 39.78, 50.45, 40.65
+    subprocess.run(["pmtiles", "extract", f"https://build.protomaps.com/{build}.pmtiles", str(out), f"--bbox={w},{s},{e},{n}", "--maxzoom=15"], check=True)
+
+
 STEPS = {
     "osm": osm, "canopy": canopy, "buildings": buildings, "population": population, "worldcover": worldcover, "monitor": monitor,
-    "pm25": pm25_grid, "cams": cams, "climate": climate, "terrain": terrain,
+    "pm25": pm25_grid, "cams": cams, "climate": climate, "terrain": terrain, "basemap": basemap,
 }
 
 
 def run(names: list[str] | None = None) -> None:
-    for n in names or STEPS:
+    for n in names or [k for k in STEPS if k != "basemap"]:
         print(f"fetch {n}", flush=True)
         STEPS[n]()
 

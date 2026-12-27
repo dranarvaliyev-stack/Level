@@ -90,13 +90,15 @@ function LayerRow({ id }: { id: LayerId }) {
           {id === "lighting" && s.theme === "light" && <button type="button" className="link text-[13.5px]" onClick={() => { s.set({ theme: "dark" }); document.documentElement.dataset.theme = "dark"; }}>{t("Switch to the night map", "Gecə xəritəsinə keç")}</button>}
           <LegendBody info={l} />
           {["air", "noise", "heat", "green", "trees", "streets"].includes(id) && <div className="flex items-center gap-3 text-[13px] text-ink2"><span className="shrink-0">{t("Opacity", "Şəffaflıq")}</span><Range label={`${name}: ${t("opacity", "şəffaflıq")}`} value={Math.round((s.layerOpacity[id] ?? 0.85) * 100)} min={15} max={100} format={(v) => `${v}%`} onChange={(v) => s.set({ layerOpacity: { ...s.layerOpacity, [id]: v / 100 } })} /></div>}
-          <dl className="space-y-1 border-l-2 border-line pl-3 text-[12.5px] leading-snug text-ink2">
+          <div className="space-y-1 border-l-2 border-line pl-3 text-[12.5px] leading-snug text-ink2">
             <div className="flex items-center gap-3"><EvidenceTag kind={l.evidence} /><Reliability value={l.reliability} /></div>
-            <div>{pick(l.why, s.lang)}</div>
+            <p>{pick(l.why, s.lang)}</p>
+            <dl className="space-y-1">
             <div><dt className="inline font-medium">{t("Updated", "Yenilənib")}: </dt><dd className="inline">{pick(l.updated, s.lang)}</dd></div>
             <div><dt className="inline font-medium">{t("Resolution", "Dəqiqlik")}: </dt><dd className="inline">{pick(l.resolution, s.lang)}</dd></div>
             <div><dt className="inline font-medium">{t("Source", "Mənbə")}: </dt><dd className="inline">{l.source.map((x, i) => <span key={x.text}>{i > 0 && "; "}{x.url.startsWith("#") ? x.text : <a className="link" href={x.url} target="_blank" rel="noreferrer">{x.text}</a>}</span>)}</dd></div>
-          </dl>
+            </dl>
+          </div>
         </div>
       )}
     </li>

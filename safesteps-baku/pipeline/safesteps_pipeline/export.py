@@ -413,8 +413,17 @@ def research(e: gpd.GeoDataFrame) -> None:
 
 
 def shared_copies() -> None:
+    """The rule files next to the data, for people who download it, and the source list as a document."""
     for f in SHARED.glob("*.json"):
         (WEB_DATA / f.name).write_bytes(f.read_bytes())
+    d, r = json.loads((SHARED / "datasets.json").read_text()), json.loads((SHARED / "references.json").read_text())
+    L = ["# Data sources", "", "Written by `python -m safesteps_pipeline --only export` from `shared/datasets.json` and `shared/references.json`. Change those, not this file.", "", "## Used", "", "| Dataset | By | Date of the data | Resolution | Evidence | Licence | Used for |", "|---|---|---|---|---|---|---|"]
+    L += [f"| [{x['name']}]({x['url']}) | {x['by']} | {x['date'].replace('/', ' to ')} | {x['resolution']} | {x['evidence']} | {x['licence']} | {x['use'][0]} |" for x in d["used"]]
+    L += ["", "**Credits that must stay visible:** © OpenStreetMap contributors (ODbL). © Overture Maps Foundation. Contains modified Copernicus Sentinel data. Landsat data courtesy of the US Geological Survey. Data derived from OpenStreetMap in `web/public/data` is offered under the ODbL as well.", "", "## Checked and not used", ""]
+    L += [f"* **[{x['name']}]({x['url']})**: {x['why'][0]}" for x in d["not_used"]]
+    L += ["", "## References", ""] + [f"* {x['by']}{' (' + str(x['year']) + ')' if x['year'] else ''}. {'[' + x['title'] + '](' + x['url'] + ')' if x['url'] else x['title']}. {x['in']}. *{x['use'][0]}.*" for x in r["items"]]
+    (SHARED.parent / "docs").mkdir(exist_ok=True)
+    (SHARED.parent / "docs" / "DATA_SOURCES.md").write_text("\n".join(L) + "\n", encoding="utf-8")
 
 
 STEPS = ("network", "streets", "cells", "buildings", "places", "air", "search", "research", "shared")

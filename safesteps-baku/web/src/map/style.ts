@@ -184,7 +184,7 @@ export function buildStyle(s: S, dyn: Dynamic, opt: { animate: number } = { anim
   const text = nameExpr(s.lang);
   for (const l of all) {
     if (!isLabel(l) || ["address_label", "roads_shields", "roads_oneway", "places_country", "places_region"].includes(l.id)) continue;
-    if (s.view === "home" && (l.id === "pois" || l.id === "roads_labels_minor")) continue;
+    if (s.view === "home" && (l.id === "pois" || l.id === "roads_labels_minor" || l.id === "places_locality")) continue; // the headline already says "Baku"
     const c = structuredClone(l) as any;
     c.layout = { ...c.layout, "text-field": l.id === "pois" ? text : text };
     if (l.id === "pois") { c.filter = ["in", ["get", "kind"], ["literal", KEEP_POIS]]; c.minzoom = 14; c.layout["text-size"] = 11; c.layout["text-optional"] = true; c.paint = { ...c.paint, "text-color": dark ? "#9fb5ac" : "#5a6d66", "text-halo-color": dark ? "#101a18" : "#f7f9f6", "text-halo-width": 1.2, "icon-opacity": 0.85 }; }

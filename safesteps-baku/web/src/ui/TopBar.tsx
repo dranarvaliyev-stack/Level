@@ -55,7 +55,7 @@ export function TopBar() {
         <span className="min-w-0 flex-1 truncate text-center text-[14px] font-medium text-ink2 min-[1272px]:hidden max-sm:hidden">{view !== "home" && nav.find((n) => n.id === view)?.full}</span>
         <span className="flex-1 sm:hidden" />
         <button type="button" className="icon-btn" onClick={() => setFind(true)} aria-label={t("Search streets, schools and parks", "Küçə, məktəb və park axtar")} title={`${t("Search", "Axtarış")}  /`}><Icon name="search" /></button>
-        <button type="button" className="icon-btn text-[13px] font-semibold" onClick={() => setLang(lang === "az" ? "en" : "az")} aria-label={lang === "az" ? "Switch to English" : "Azərbaycan dilinə keç"}>{lang === "az" ? "EN" : "AZ"}</button>
+        <button type="button" className="icon-btn text-[13px] font-semibold" onClick={() => setLang(lang === "az" ? "en" : "az")} aria-label={lang === "az" ? "EN: Switch to English" : "AZ: Azərbaycan dilinə keç"}>{lang === "az" ? "EN" : "AZ"}</button>
         <button type="button" className="icon-btn" onClick={() => setTheme(theme === "dark" ? "light" : "dark")} aria-label={theme === "dark" ? t("Light mode", "İşıqlı rejim") : t("Dark mode", "Tünd rejim")}><Icon name={theme === "dark" ? "sun" : "moon"} /></button>
         <button type="button" onClick={() => set({ assistant: !assistant })} aria-pressed={assistant} className="ml-1 flex h-10 items-center gap-2 rounded-lg bg-accent px-3 text-[14px] font-semibold text-accent-ink transition-colors hover:bg-[color-mix(in_oklab,var(--accent)_86%,var(--color-emerald))]">
           <Icon name="chat" size={19} /><span className="max-md:sr-only">{t("Ask the Guardian", "Bələdçiyə sual ver")}</span>
