@@ -15,7 +15,7 @@ import { useReports, visible } from "@/lib/reports";
 import { schoolName, useSchools } from "@/lib/school";
 import { DISTRICT_IDS, DISTRICT_NAME } from "@/lib/search";
 import { bus, boundsOf, fc } from "@/map/bus";
-import { className } from "@/map/MapView";
+import { className } from "@/lib/classes";
 import { mix, SCORE_STOPS, scoreColour } from "@/map/ramps";
 import { Bars, Dots, Figure, Keys, Lines, Ranges, Scatter, Stacks, toCsv } from "@/ui/charts";
 import { DayChart } from "@/ui/DayChart";

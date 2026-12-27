@@ -1,6 +1,8 @@
 import { bus } from "./bus";
-import { HOME_CAMERA } from "./MapView";
 import type { View } from "@/state/store";
+
+/** Baku from above the bay, looking north-west over the Boulevard and the Old City. */
+export const HOME_CAMERA = { center: [49.8395, 40.3735] as [number, number], zoom: 14.35, pitch: 63, bearing: -28 };
 
 let first = true;
 /** Where the map goes when a section opens. Each one starts with its own framing of the city. */

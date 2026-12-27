@@ -39,6 +39,7 @@
     "next-env.d.ts",
     "src/**/*.ts",
     "src/**/*.tsx",
+    "embed/**/*.tsx",
     "app/**/*.ts",
     "app/**/*.tsx",
     "tests/**/*.ts",
@@ -48,6 +49,7 @@
   ],
   "exclude": [
     "node_modules",
-    "out"
+    "out",
+    "embed-dist"
   ]
 }

@@ -3,7 +3,7 @@ import { INDICATORS } from "@/engine/network";
 import { INTERVENTIONS as IV, MEASURES, type Plan, type SimResult } from "@/engine/simulate";
 import { CESI } from "@/engine/cesi";
 import { bus } from "@/map/bus";
-import { className } from "@/map/MapView";
+import { className } from "@/lib/classes";
 import { scoreColour } from "@/map/ramps";
 import { day, metresText, num, pick, trFor, type Lang } from "./i18n";
 import { mapImage, saveFile } from "./download";

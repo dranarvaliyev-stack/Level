@@ -7,10 +7,10 @@ import { buildStyle, DASH_FRAMES, dashAt } from "./style";
 import { setupTiles } from "./pm";
 import { bus } from "./bus";
 import { CESI, classify } from "@/engine/cesi";
+import { className } from "@/lib/classes";
+import { HOME_CAMERA } from "./camera";
 import { TILE_KEY, scoreColour } from "./ramps";
 
-/** Baku from above the bay, looking north-west over the Boulevard and the Old City. */
-export const HOME_CAMERA = { center: [49.8395, 40.3735] as [number, number], zoom: 14.35, pitch: 63, bearing: -28 };
 const CITY = { center: [49.90, 40.405] as [number, number], zoom: 11, pitch: 0, bearing: 0 };
 const HOVER = ["reports", "schools", "crossings-bad", "crossings-ok", "gap", "streets", "streets-unknown", "access", "access-unknown", "construction", "friendly", "parks", "cells"];
 
@@ -138,5 +138,4 @@ function hoverCard(layer: string, p: Record<string, any>, lang: Lang, by: string
   if (layer === "reports") { line(p.title, true); return root; }
   return null;
 }
-export const className = (c: string, lang: Lang) => { const k = CESI.classes.find((x) => x.id === c); return k ? pick([k.en, k.az], lang) : lang === "az" ? "Məlumat kifayət deyil" : "Insufficient data"; };
 void maplibregl;

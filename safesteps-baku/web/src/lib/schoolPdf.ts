@@ -2,7 +2,7 @@ import { classify, type Scores } from "@/engine/cesi";
 import { INDICATORS } from "@/engine/network";
 import { CESI } from "@/engine/cesi";
 import { bus } from "@/map/bus";
-import { className } from "@/map/MapView";
+import { className } from "@/lib/classes";
 import { scoreColour } from "@/map/ramps";
 import { EVIDENCE } from "@/map/catalog";
 import { radarPoint } from "@/ui/Radar";

@@ -2,6 +2,7 @@
 node_modules/
 .next/
 out/
+embed-dist/
 .venv/
 __pycache__/
 *.pyc

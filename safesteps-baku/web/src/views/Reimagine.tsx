@@ -11,7 +11,7 @@ import { metresText, pick, useNum, useT, type Tr } from "@/lib/i18n";
 import { schoolName, useSchools } from "@/lib/school";
 import { DISTRICT_NAME } from "@/lib/search";
 import { bus, fc, lineFeature } from "@/map/bus";
-import { className } from "@/map/MapView";
+import { className } from "@/lib/classes";
 import { scoreColour } from "@/map/ramps";
 import type { StreetScene } from "@/map/scene3d";
 import { Swipe } from "@/map/Swipe";

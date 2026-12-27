@@ -8,7 +8,7 @@ import { INDICATORS } from "@/engine/network";
 import { metresText, pick, useNum, useT, type Lang, type Tr } from "@/lib/i18n";
 import { DISTRICT_NAME } from "@/lib/search";
 import { bus, boundsOf, fc, lineFeature } from "@/map/bus";
-import { className } from "@/map/MapView";
+import { className } from "@/lib/classes";
 import { scoreColour } from "@/map/ramps";
 import { go } from "@/lib/nav";
 import { ConfidenceNote, cx, EvidenceTag, Fold, IndicatorBar, Note, ScoreDial, Segmented, Spinner } from "@/ui/kit";

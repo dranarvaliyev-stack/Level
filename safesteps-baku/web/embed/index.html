@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SafeSteps Baku</title>
+<meta name="claude:search" content="Interactive environmental map of Baku, Azerbaijan, for children: a safety index for every street block, four compared walking routes, reports on the surroundings of schools, air, noise, trees and heat. People can redesign a street in 3D and compare before and after, report hazards, run a field audit and ask an assistant. Large map with a side panel, light and dark, English and Azerbaijani.">
+<meta name="description" content="An environmental map of Baku for children, built on open data.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="./icon.svg">
+<script>(function(){var d=document.documentElement,t=d.dataset.theme;if(t!=="dark"&&t!=="light"){try{t=localStorage.getItem("safesteps.theme")}catch(e){}}if(t!=="dark"&&t!=="light")t=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";d.dataset.theme=t})();</script>
+</head>
+<body>
+<div id="root"><p style="font:16px/1.6 system-ui,sans-serif;padding:24px">Loading the map of Baku…</p></div>
+<noscript>SafeSteps Baku needs JavaScript to draw its map.</noscript>
+<script type="module" src="./main.tsx"></script>
+</body>
+</html>

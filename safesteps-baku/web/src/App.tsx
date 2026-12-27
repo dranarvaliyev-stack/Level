@@ -42,7 +42,10 @@ export default function App({ lang: l0, view: v0 }: { lang: Lang; view: View }) 
       const read = () => { const h = location.hash.slice(1) as View; if (VIEWS.includes(h) && h !== useStore.getState().view) useStore.getState().set({ view: h, selection: null, highlight: null }); };
       try { const sl = localStorage.getItem("safesteps.lang"); if (sl === "az" || sl === "en") s.set({ lang: sl }); } catch { /* no storage */ }
       read(); addEventListener("hashchange", read); setMounted(true);
-      return () => removeEventListener("hashchange", read);
+      // the page around the frame may switch the theme at any time
+      const watch = new MutationObserver(() => { const x = document.documentElement.dataset.theme; if ((x === "light" || x === "dark") && x !== useStore.getState().theme) useStore.getState().set({ theme: x }); });
+      watch.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+      return () => { removeEventListener("hashchange", read); watch.disconnect(); };
     }
     const pop = () => { const p = parsePath(location.pathname); useStore.getState().set({ view: p.view, ...(p.lang ? { lang: p.lang } : {}), selection: null, highlight: null }); retitle(p.view, p.lang ?? useStore.getState().lang); };
     addEventListener("popstate", pop); setMounted(true);
@@ -52,12 +55,14 @@ export default function App({ lang: l0, view: v0 }: { lang: Lang; view: View }) 
   useEffect(() => { if (mounted) frameView(view); }, [view, mounted]);
   void boot;
 
-  const docked = DOCKED.includes(view);
+  // the map starts with the first section that shows it and then stays: pages of text and charts do not wait for it
+  const docked = DOCKED.includes(view), shown = docked || view === "home", [map, setMap] = useState(false);
+  useEffect(() => { if (shown) setMap(true); }, [shown]);
   return (
     <div className="relative h-dvh w-full overflow-hidden bg-bg">
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:z-50 focus:rounded-md focus:bg-accent focus:px-4 focus:py-2 focus:text-accent-ink">{t("Skip to content", "Məzmuna keç")}</a>
       <div className="absolute inset-0">
-        {mounted && <Suspense fallback={null}><MapView /></Suspense>}
+        {mounted && map && <Suspense fallback={null}><MapView /></Suspense>}
         {timeline && <Suspense fallback={null}><Compare /></Suspense>}
       </div>
       <TopBar />

@@ -19,7 +19,7 @@ import { useReports, visible } from "@/lib/reports";
 import { improvements, schoolName } from "@/lib/school";
 import { DISTRICT_NAME, find, fold, type Hit } from "@/lib/search";
 import { fc, lineFeature, pointFeature } from "@/map/bus";
-import { className } from "@/map/MapView";
+import { className } from "@/lib/classes";
 import { scoreColour } from "@/map/ramps";
 import { CESI } from "@/engine/cesi";
 import { useStore } from "@/state/store";

@@ -6,7 +6,7 @@ import { pick, useNum, useT, type Text } from "@/lib/i18n";
 import { CESI, classify, confidenceLevel } from "@/engine/cesi";
 import { scoreColour } from "@/map/ramps";
 import { EVIDENCE, type Evidence } from "@/map/catalog";
-import { className } from "@/map/MapView";
+import { className } from "@/lib/classes";
 
 export const cx = (...a: (string | false | null | undefined)[]) => a.filter(Boolean).join(" ");
 

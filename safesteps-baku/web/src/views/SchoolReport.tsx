@@ -8,7 +8,7 @@ import { improvements, median, schoolName, useSchools, zoneScores, type Radius }
 import { classify } from "@/engine/cesi";
 import { INDICATORS } from "@/engine/network";
 import { bus, boundsOf } from "@/map/bus";
-import { className } from "@/map/MapView";
+import { className } from "@/lib/classes";
 import { go } from "@/lib/nav";
 import { ConfidenceNote, Fold, IndicatorBar, Note, ScoreDial, Segmented, Spinner } from "@/ui/kit";
 import { Radar } from "@/ui/Radar";

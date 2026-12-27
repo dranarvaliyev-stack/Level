@@ -5,7 +5,7 @@ import { loadJson, type Air, type Research } from "@/lib/data";
 import { go } from "@/lib/nav";
 import { useNum, useT } from "@/lib/i18n";
 import { bus } from "@/map/bus";
-import { HOME_CAMERA } from "@/map/MapView";
+import { HOME_CAMERA } from "@/map/camera";
 import { Icon } from "@/ui/icons";
 import { cx, EvidenceTag } from "@/ui/kit";
 import { DayChart } from "@/ui/DayChart";
@@ -64,9 +64,9 @@ export default function Home() {
       </div>
       <nav aria-label={t("Three questions", "Üç sual")} className="scroll pointer-events-auto relative flex shrink-0 snap-x snap-mandatory overflow-x-auto border-t border-line bg-panel lg:grid lg:grid-cols-3">
         {Q.map((q) => (
-          <button key={q.id} type="button" aria-pressed={scene === q.id} onClick={() => open(scene === q.id ? null : q.id)} className={cx("group relative w-[84vw] max-w-[400px] shrink-0 snap-start border-r border-line px-5 py-4 text-left transition-colors last:border-r-0 sm:px-6 lg:w-auto lg:max-w-none", scene === q.id ? "bg-tint" : "hover:bg-sunk")}>
+          <button key={q.id} type="button" aria-pressed={scene === q.id} onClick={() => open(scene === q.id ? null : q.id)} className={cx("group relative flex w-[84vw] max-w-[400px] shrink-0 snap-start flex-col border-r border-line px-5 py-4 text-left transition-colors last:border-r-0 sm:px-6 lg:w-auto lg:max-w-none", scene === q.id ? "bg-tint" : "hover:bg-sunk")}>
             <span className="flex items-start gap-4"><span className="num w-[92px] shrink-0 text-[38px] font-semibold leading-none tracking-[-0.03em]">{q.big || "\u00a0"}</span><span className="min-w-0 text-[13.5px] leading-snug text-ink2">{q.line}</span></span>
-            <span className="mt-3 flex items-center gap-2 text-[15px] font-semibold leading-snug"><span className="min-w-0 flex-1">{q.q}</span><Icon name="arrow" size={18} className="shrink-0 text-ink3 transition-transform group-hover:translate-x-0.5" /></span>
+            <span className="mt-auto flex items-center gap-2 pt-3 text-[15px] font-semibold leading-snug"><span className="min-w-0 flex-1">{q.q}</span><Icon name="arrow" size={18} className="shrink-0 text-ink3 transition-transform group-hover:translate-x-0.5" /></span>
           </button>
         ))}
       </nav>

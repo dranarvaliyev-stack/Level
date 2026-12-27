@@ -11,7 +11,7 @@ import { day, metresText, pick, useNum, useT, type Text } from "@/lib/i18n";
 import { go } from "@/lib/nav";
 import { REFS } from "@/lib/refs";
 import { schoolName, useSchools } from "@/lib/school";
-import { className } from "@/map/MapView";
+import { className } from "@/lib/classes";
 import { scoreColour } from "@/map/ramps";
 import type { Evidence } from "@/map/catalog";
 import { Bars, Keys, useWidth } from "@/ui/charts";
