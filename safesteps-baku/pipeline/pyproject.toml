@@ -1,0 +1,32 @@
+[project]
+name = "safesteps-pipeline"
+version = "1.0.0"
+description = "Reproducible geodata pipeline for SafeSteps Baku"
+requires-python = ">=3.11"
+dependencies = [
+  "osmium>=4.0",
+  "geopandas>=1.0",
+  "shapely>=2.0",
+  "pyproj>=3.6",
+  "rasterio>=1.4",
+  "numpy>=2.0",
+  "scipy>=1.14",
+  "pandas>=2.2",
+  "pyarrow>=17",
+  "h5py>=3.11",
+  "requests>=2.32",
+  "pillow>=10.4",
+  "numba>=0.60",
+  "duckdb>=1.1",
+  "mercantile>=1.2",
+  "pmtiles>=3.4",
+  "h3>=4.5.1",
+]
+
+[tool.uv]
+package = false
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]

@@ -1,0 +1,87 @@
+{
+  "version": "1.0.0",
+  "name": "Child Environmental Safety Index",
+  "scale": [0, 100],
+  "indicators": [
+    { "id": "road",  "weight": 25, "en": "Road and pedestrian safety", "az": "Yol və piyada təhlükəsizliyi" },
+    { "id": "air",   "weight": 20, "en": "Air quality", "az": "Havanın keyfiyyəti" },
+    { "id": "walk",  "weight": 15, "en": "Sidewalk quality and accessibility", "az": "Səkilərin vəziyyəti və əlçatanlıq" },
+    { "id": "green", "weight": 10, "en": "Greenery and tree coverage", "az": "Yaşıllıq və ağac örtüyü" },
+    { "id": "noise", "weight": 10, "en": "Noise", "az": "Səs-küy" },
+    { "id": "light", "weight": 8,  "en": "Street lighting", "az": "Küçə işıqlandırması" },
+    { "id": "heat",  "weight": 7,  "en": "Heat exposure and shade", "az": "İstilik və kölgə" },
+    { "id": "clean", "weight": 5,  "en": "Cleanliness and physical hazards", "az": "Təmizlik və fiziki təhlükələr" }
+  ],
+  "classes": [
+    { "id": "very_favourable", "min": 85, "en": "Very favourable", "az": "Çox əlverişli" },
+    { "id": "favourable", "min": 70, "en": "Favourable", "az": "Əlverişli" },
+    { "id": "moderate", "min": 55, "en": "Moderate concern", "az": "Orta narahatlıq" },
+    { "id": "high", "min": 40, "en": "High concern", "az": "Yüksək narahatlıq" },
+    { "id": "very_high", "min": 0, "en": "Very high concern", "az": "Çox yüksək narahatlıq" }
+  ],
+  "missing": {
+    "rule": "A missing indicator never raises a score. It is counted at 50 or at the average of the known indicators, whichever is lower.",
+    "cap": 50,
+    "min_coverage": 60,
+    "required": ["road"]
+  },
+  "evidence_quality": {
+    "comment": "How much one indicator adds to the confidence figure, by where its value comes from.",
+    "measured": 0.9,
+    "mapped": 0.8,
+    "inferred": 0.55,
+    "modelled": 0.5,
+    "bulk_tagged": 0.5,
+    "assumed": 0.35
+  },
+  "confidence": { "high": 65, "medium": 45 },
+  "road": {
+    "speed": [[10, 100], [20, 90], [30, 78], [40, 58], [50, 42], [60, 28], [80, 10], [100, 0]],
+    "volume_penalty": { "trunk": 28, "primary": 24, "secondary": 18, "tertiary": 12, "unclassified": 8, "residential": 5, "living_street": 0, "service": 0, "track": 0 },
+    "traffic_free": 96,
+    "separate_footway_bonus": 12,
+    "crossing": { "near_m": 75, "ok_m": 150, "near_controlled": 8, "near_marked": 5, "ok": 2, "gap": -8 },
+    "lanes": { "4": -5, "6": -8 },
+    "crossing_edge": { "signals": 75, "marked": 55, "unspecified": 40, "unmarked": 30 }
+  },
+  "air": {
+    "pm25": [[5, 100], [10, 80], [15, 60], [25, 30], [35, 10], [50, 0]],
+    "background_share": 0.5,
+    "traffic_decay_m": 100,
+    "traffic_half_flow": 900
+  },
+  "noise": { "db": [[45, 100], [50, 85], [55, 68], [60, 50], [65, 32], [70, 15], [75, 0]] },
+  "traffic_assumed": {
+    "comment": "Baku publishes no traffic counts. These daytime flows (vehicles per hour, both directions) are assumptions by road class and only feed relative exposure, never a reported traffic figure. A local street serving about 60 homes with 4 car trips per home per day gives roughly 15-20 vehicles per daytime hour.",
+    "flow": { "motorway": 4000, "trunk": 3500, "primary": 2200, "secondary": 1200, "tertiary": 600, "unclassified": 200, "residential": 100, "living_street": 20, "service": 8 }
+  },
+  "walk": {
+    "base": { "pedestrian": 88, "footway": 85, "path": 58, "steps": 30, "track": 35, "sidewalk_both": 80, "sidewalk_one": 62, "sidewalk_no": 10, "parallel_footway": 72 },
+    "surface_paved": 5, "surface_unpaved": -25,
+    "smoothness": { "excellent": 7, "good": 5, "intermediate": 0, "bad": -15, "very_bad": -25, "horrible": -35, "very_horrible": -40, "impassable": -60 },
+    "slope_pct": [[0, 0], [5, 0], [8, -8], [12, -20], [20, -35]],
+    "wheelchair": { "yes": 8, "limited": -8, "no": -25 }
+  },
+  "green": {
+    "canopy_pct": [[0, 0], [5, 25], [10, 45], [20, 70], [30, 90], [40, 100]],
+    "vegetation_pct": [[0, 0], [10, 30], [25, 60], [50, 90], [70, 100]],
+    "canopy_share": 0.7
+  },
+  "light": { "lit_yes": 85, "lamps_mapped": 80, "lit_no": 10 },
+  "heat": {
+    "surface_temp_c": [[36, 100], [40, 80], [44, 55], [48, 30], [52, 10], [56, 0]],
+    "shade_pct": [[0, 0], [10, 25], [30, 60], [50, 85], [70, 100]],
+    "surface_share": 0.5
+  },
+  "clean": { "construction_near": 35, "waste_or_industrial_near": 40, "both": 25 },
+  "references": {
+    "road": ["hussain2019", "irap", "draftlaw2026"],
+    "air": ["who2021", "shen2024", "karner2010"],
+    "walk": ["osm"],
+    "green": ["konijnendijk2023", "chmv2", "carlson1997"],
+    "noise": ["who2018noise", "crtn1988"],
+    "heat": ["landsat"],
+    "light": ["osm"],
+    "clean": ["osm"]
+  }
+}

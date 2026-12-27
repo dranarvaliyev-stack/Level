@@ -1,0 +1,24 @@
+# dependencies and build output
+node_modules/
+.next/
+out/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.tsbuildinfo
+next-env.d.ts
+test-results/
+playwright-report/
+
+# raw downloads and intermediate rasters: the pipeline fetches them again
+pipeline/data/
+
+# copied from packages by scripts/copy-assets.mjs
+web/public/map/gl/
+web/public/ml/ort-*
+
+# secrets and uploads
+.env
+.env.local
+backend/photos/

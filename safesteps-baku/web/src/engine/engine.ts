@@ -1,0 +1,162 @@
+/** Questions the interface and the assistant can ask about the streets. Runs in a worker. */
+import { classify, combine, type ClassId, type Inputs, type Scores } from "./cesi";
+import { edgeLine, FLAG, FOOT_CLASSES, INDICATORS, MAJOR, metres, UNKNOWN, val, type Indicator, type Net } from "./network";
+import { Router, type Profile, type Route } from "./router";
+import { simulate as runSimulation, type Plan, type SimResult } from "./simulate";
+
+export interface Block {
+  id: number; name: string; nameEn: string; nameRu: string; district: string; cls: string; metres: number; way: number;
+  speed: number; speedSource: "none" | "tagged" | "bulk" | "assumed"; lanes: number;
+  score: number | null; low: number | null; high: number | null; confidence: number; coverage: number; klass: ClassId; sub: Scores;
+  canopy: number | null; veg: [number, number | null][]; lst: number | null; lstChange: number | null; pm25: number | null; traffic: number | null; db: number | null; slope: number | null;
+  shade: { 8: number | null; 14: number | null; 17: number | null }; crossM: number | null; parkM: number | null; u18: number | null;
+  lit: "unknown" | "yes" | "no" | "lamps"; side: "unknown" | "tagged" | "none" | "parallel" | "footway"; surface: string; construction: boolean; industrial: boolean;
+  line: [number, number][];
+}
+export interface StreetSummary { name: string; nameEn: string; district: string; metres: number; blocks: number; score: number | null; confidence: number; sub: Scores; canopy: number; lst: number | null; shade14: number; crossGapM: number; ids: number[]; mid: [number, number]; value: number }
+export interface RankQuery {
+  by: "cesi" | Indicator | "canopy" | "lst" | "shade14" | "traffic" | "db" | "gap";
+  order: "worst" | "best"; district?: string; limit?: number; minMetres?: number; kind?: "all" | "through" | "local" | "foot"; near?: { lon: number; lat: number; metres: number };
+}
+export interface Zone { blocks: number; metres: number; score: number | null; low: number | null; high: number | null; confidence: number; sub: Scores; known: Record<Indicator, number>; canopy: number; lst: number | null; shade14: number; traffic: number; db: number; pm25: number | null; ids: number[]; children: number }
+
+const u = (v: number) => (v === UNKNOWN ? null : v);
+
+export class Engine {
+  readonly router: Router;
+  constructor(readonly g: Net) { this.router = new Router(g); }
+
+  block(id: number): Block {
+    const g = this.g, e = id, n = g.names[g.name[e]];
+    return {
+      id, name: n[0], nameEn: n[1], nameRu: n[2], district: g.districts[g.dist[e]], cls: g.classes[g.cls[e]], metres: g.len[e], way: g.way[e], speed: g.speed[e],
+      speedSource: FOOT_CLASSES.has(g.cls[e]) || g.cls[e] === 13 ? "none" : g.flags[e] & FLAG.assumedSpeed ? "assumed" : g.flags[e] & FLAG.bulkSpeed ? "bulk" : "tagged", lanes: g.lanes[e],
+      score: u(g.score[e]), low: u(g.low[e]), high: u(g.high[e]), confidence: g.conf[e], coverage: g.cov[e], klass: classify(u(g.score[e])),
+      sub: Object.fromEntries(INDICATORS.map((i) => [i, val.ind(g, e, i)])) as Scores,
+      canopy: val.canopy(g, e), veg: ([16, 18, 20, 22, 24, 26] as const).map((y) => [2000 + y, val.veg(g, e, y)]), lst: val.lst(g, e), lstChange: val.dlst(g, e), pm25: val.pm25(g, e), traffic: u(g.traffic[e]), db: u(g.db[e]), slope: val.slope(g, e),
+      shade: { 8: u(g.shade[8][e]), 14: u(g.shade[14][e]), 17: u(g.shade[17][e]) }, crossM: val.cross(g, e), parkM: val.park(g, e), u18: val.u18(g, e),
+      lit: (["unknown", "yes", "no", "lamps"] as const)[g.lit[e]], side: (["unknown", "tagged", "none", "parallel", "footway"] as const)[g.side[e]], surface: g.surfaces[g.surf[e]] ?? "",
+      construction: !!(g.flags[e] & FLAG.construction), industrial: !!(g.flags[e] & FLAG.industrial), line: edgeLine(g, e),
+    };
+  }
+
+  nearest(lon: number, lat: number, maxM = 400): { id: number; dist: number; point: [number, number] } | null {
+    const s = this.router.index.nearest(lon, lat, undefined, maxM);
+    return s && { id: s.edge, dist: s.dist, point: s.point };
+  }
+
+  compare(a: [number, number], b: [number, number], p: Profile): Route[] { return this.router.compare(a, b, p); }
+
+  lines(ids: number[]): [number, number][][] { return ids.map((e) => edgeLine(this.g, e)); }
+
+  /** All blocks of the same street name in the same district, reached from one block. */
+  streetOf(id: number): StreetSummary | null {
+    const g = this.g, nm = g.name[id];
+    if (!nm) return null;
+    const ids: number[] = [];
+    for (let e = 0; e < g.edges; e++) if (g.name[e] === nm && g.dist[e] === g.dist[id]) ids.push(e);
+    return this.summary(ids, "cesi");
+  }
+
+  private summary(ids: number[], by: RankQuery["by"]): StreetSummary {
+    const g = this.g, z = this.zone(ids), n = g.names[g.name[ids[0]]];
+    let gap = 0, best = 0, mid = ids[0];
+    for (const e of ids) { if (g.cls[e] <= MAJOR && g.cross[e] !== 65535 && g.cross[e] > 150) gap += g.len[e]; if (g.len[e] > best) { best = g.len[e]; mid = e; } }
+    const L = edgeLine(g, mid), m = L[Math.floor(L.length / 2)];
+    const s: StreetSummary = { name: n[0], nameEn: n[1], district: g.districts[g.dist[ids[0]]], metres: z.metres, blocks: ids.length, score: z.score, confidence: z.confidence, sub: z.sub, canopy: z.canopy, lst: z.lst, shade14: z.shade14, crossGapM: gap, ids, mid: m, value: 0 };
+    s.value = by === "cesi" ? z.score ?? NaN : by === "canopy" ? z.canopy : by === "lst" ? z.lst ?? NaN : by === "shade14" ? z.shade14 : by === "traffic" ? z.traffic : by === "db" ? z.db : by === "gap" ? gap : z.sub[by] ?? NaN;
+    return s;
+  }
+
+  rank(q: RankQuery): StreetSummary[] {
+    const g = this.g, d = q.district ? g.districts.indexOf(q.district) : -1, groups = new Map<number, number[]>();
+    for (let e = 0; e < g.edges; e++) {
+      const c = g.cls[e];
+      if (!g.name[e] || (d >= 0 && g.dist[e] !== d) || !(g.flags[e] & FLAG.main)) continue;
+      if (q.kind === "through" && (c > MAJOR || c === 0)) continue;
+      if (q.kind === "local" && (c <= MAJOR || c > 8)) continue;
+      if (q.kind === "foot" && !FOOT_CLASSES.has(c)) continue;
+      if (q.near && metres(q.near.lon, q.near.lat, g.lon[g.u[e]], g.lat[g.u[e]]) > q.near.metres) continue;
+      const k = g.name[e] * 16 + g.dist[e], a = groups.get(k);
+      if (a) a.push(e); else groups.set(k, [e]);
+    }
+    const out: StreetSummary[] = [];
+    for (const ids of groups.values()) {
+      let L = 0; for (const e of ids) L += g.len[e];
+      if (L < (q.minMetres ?? 250)) continue;
+      const s = this.summary(ids, q.by);
+      if (Number.isFinite(s.value) && (q.by !== "gap" || s.value > 0)) out.push(s);
+    }
+    // high is bad for these, low is bad for the rest
+    const bad = ["lst", "traffic", "db", "gap"].includes(q.by) ? 1 : -1, dir = (q.order === "worst" ? 1 : -1) * bad;
+    return out.sort((a, b) => (b.value - a.value) * dir).slice(0, q.limit ?? 5);
+  }
+
+  zone(ids: number[]): Zone {
+    const g = this.g;
+    let L = 0, sc = 0, lo = 0, hi = 0, sL = 0, cf = 0, can = 0, lst = 0, lL = 0, sh = 0, tr = 0, db = 0, pm = 0, pL = 0, ch = 0;
+    const sum = {} as Record<Indicator, number>, known = {} as Record<Indicator, number>;
+    for (const i of INDICATORS) { sum[i] = 0; known[i] = 0; }
+    for (const e of ids) {
+      const l = g.len[e]; L += l;
+      if (g.score[e] !== UNKNOWN) { sc += g.score[e] * l; lo += g.low[e] * l; hi += g.high[e] * l; sL += l; }
+      cf += g.conf[e] * l; can += (g.canopy[e] / 2) * l; sh += g.shade[14][e] * l; tr += g.traffic[e] * l; db += g.db[e] * l;
+      if (g.lst[e] !== UNKNOWN) { lst += (g.lst[e] / 5 + 20) * l; lL += l; }
+      if (g.pm25[e] !== UNKNOWN) { pm += (g.pm25[e] / 5) * l; pL += l; }
+      ch += (g.u18[e] === UNKNOWN ? 0 : g.u18[e] / 4) * l;
+      for (const i of INDICATORS) { const v = g.s[i][e]; if (v !== UNKNOWN) { sum[i] += v * l; known[i] += l; } }
+    }
+    L = Math.max(L, 0.001);
+    return {
+      blocks: ids.length, metres: L, score: sL ? sc / sL : null, low: sL ? lo / sL : null, high: sL ? hi / sL : null, confidence: cf / L,
+      sub: Object.fromEntries(INDICATORS.map((i) => [i, known[i] / L >= 0.25 ? sum[i] / known[i] : null])) as Scores, known: Object.fromEntries(INDICATORS.map((i) => [i, Math.round((known[i] / L) * 100)])) as Record<Indicator, number>,
+      canopy: can / L, lst: lL ? lst / lL : null, shade14: sh / L, traffic: tr / L, db: db / L, pm25: pL ? pm / pL : null, ids, children: ch / L,
+    };
+  }
+
+  /** Blocks within a walking distance of a point, along the streets. */
+  around(lon: number, lat: number, limit: number): Zone | null {
+    const s = this.router.index.nearest(lon, lat);
+    if (!s) return null;
+    const g = this.g, seen = this.router.reach([g.u[s.edge], g.v[s.edge]], limit), ids = new Set<number>();
+    for (const n of seen.keys()) for (let i = g.adjStart[n]; i < g.adjStart[n + 1]; i++) ids.add(g.adj[i] >> 1);
+    return this.zone([...ids]);
+  }
+
+  /** Walking distance from a point to each of many places, null when beyond the limit. */
+  distances(from: [number, number], places: [number, number][], limit = 1300): (number | null)[] {
+    const s = this.router.index.nearest(from[0], from[1]);
+    if (!s) return places.map(() => null);
+    const g = this.g, seen = this.router.reach([g.u[s.edge], g.v[s.edge]], limit);
+    const near = [...seen.entries()].map(([n, d]) => [g.lon[n], g.lat[n], d] as const);
+    return places.map(([x, y]) => {
+      let best = Infinity;
+      for (const [a, b, d] of near) { const m = metres(a, b, x, y); if (m < 70 && d + m < best) best = d + m; }
+      return best < Infinity ? best : null;
+    });
+  }
+
+  inputs(e: number): Inputs { return inputsOf(this.g, e); }
+  simulate(ids: number[], plan: Plan): SimResult { return runSimulation(this.g, ids, plan); }
+
+  stats() { return { edges: this.g.edges, km: this.g.len.reduce((a, b) => a + b, 0) / 1000, osmDate: this.g.osmDate }; }
+
+  /** CSV of all named streets, for the research download. */
+  csv(district?: string): string {
+    const rows = [["street", "district", "metres", "cesi", "confidence", ...INDICATORS, "canopy_pct", "surface_temp_c", "metres_over_150m_from_crossing"].join(",")];
+    for (const s of this.rank({ by: "cesi", order: "worst", district, limit: 1e6, minMetres: 60 }))
+      rows.push([JSON.stringify(s.name), s.district, Math.round(s.metres), f(s.score), f(s.confidence), ...INDICATORS.map((i) => f(s.sub[i])), f(s.canopy), f(s.lst), Math.round(s.crossGapM)].join(","));
+    return rows.join("\n");
+  }
+}
+const f = (v: number | null | undefined) => (v == null ? "" : v.toFixed(1));
+
+export function inputsOf(g: Net, e: number): Inputs {
+  const side = g.side[e], cls = g.classes[g.cls[e]];
+  return {
+    cls, speed: g.speed[e], footway: side === 3 && g.cls[e] <= 6, crossM: g.cls[e] <= MAJOR ? val.cross(g, e) : null, lanes: g.lanes[e], pm25: val.pm25(g, e) ?? 20, traffic: g.traffic[e], db: g.db[e],
+    canopy: val.canopy(g, e) ?? 0, veg: val.veg(g, e, 26) ?? 0, lst: val.lst(g, e) ?? 45, shade14: g.shade[14][e], shade17: g.shade[17][e], slope: val.slope(g, e) ?? 0,
+    sidewalk: side === 1 ? "both" : side === 2 ? "none" : side === 3 ? "parallel" : null, lit: g.lit[e] === 0 ? null : g.lit[e] !== 2, paved: g.surf[e] === 0 || g.surf[e] === 12 ? null : g.surf[e] <= 5,
+  };
+}
+export { combine };
