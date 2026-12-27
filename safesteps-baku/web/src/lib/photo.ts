@@ -1,4 +1,5 @@
 import { absolute } from "./base";
+import { readFile } from "./parts";
 import { decodeFaces, decodePersons, FACE_SIZE, hide, PERSON_SIZE } from "./detect";
 
 export interface Area { x: number; y: number; w: number; h: number; auto: boolean }
@@ -10,7 +11,7 @@ function models() {
   return (sessions ??= (async () => {
     const ort = await import("onnxruntime-web/wasm");
     ort.env.wasm.numThreads = 1; ort.env.wasm.wasmPaths = { wasm: absolute("ml/ort-wasm-simd-threaded.wasm"), mjs: absolute("ml/ort-wasm-simd-threaded.mjs") };
-    const get = async (n: string) => { const r = await fetch(absolute(`ml/${n}.onnx`)); if (!r.ok) throw new Error(`${n}: ${r.status}`); return ort.InferenceSession.create(new Uint8Array(await r.arrayBuffer()), { executionProviders: ["wasm"] }); };
+    const get = async (n: string) => ort.InferenceSession.create(new Uint8Array(await readFile(absolute(`ml/${n}.onnx`))), { executionProviders: ["wasm"] });
     const [face, person] = await Promise.all([get("face"), get("person")]);
     return { ort, face, person };
   })().catch((e) => { sessions = null; throw e; }));

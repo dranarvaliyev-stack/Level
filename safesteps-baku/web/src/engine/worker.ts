@@ -1,3 +1,4 @@
+import { readFile } from "@/lib/parts";
 import { decode, gunzip } from "./network";
 import { Engine } from "./engine";
 
@@ -6,7 +7,7 @@ self.onmessage = async (ev: MessageEvent<{ id: number; fn: string; args: unknown
   const { id, fn, args } = ev.data;
   try {
     if (fn === "init") {
-      ready = fetch(args[0] as string).then((r) => { if (!r.ok) throw new Error(`Street network: ${r.status}`); return r.arrayBuffer(); }).then(gunzip).then((b) => new Engine(decode(b)));
+      ready = readFile(args[0] as string).then(gunzip).then((b) => new Engine(decode(b)));
       await ready;
       self.postMessage({ id, ok: true });
       return;

@@ -3,7 +3,8 @@ export const EMBED = process.env.NEXT_PUBLIC_EMBED === "1";
 const BASE = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
 
 export function asset(path: string): string {
-  const p = path.replace(/^\//, "");
+  let p = path.replace(/^\//, "");
+  if (EMBED) p = p.replace(/\.geojson$/, ".geo.json"); // a file type every host knows
   if (EMBED && typeof document !== "undefined") return new URL(p, document.baseURI.split("#")[0]).href;
   return `${BASE}/${p}`;
 }

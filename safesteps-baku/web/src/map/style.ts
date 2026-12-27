@@ -1,6 +1,6 @@
 import { layers as baseLayers, namedFlavor } from "@protomaps/basemaps";
 import type { ExpressionSpecification, LayerSpecification, SourceSpecification, StyleSpecification } from "maplibre-gl";
-import { absolute } from "@/lib/base";
+import { absolute, EMBED } from "@/lib/base";
 import type { Lang } from "@/lib/i18n";
 import type { useStore } from "@/state/store";
 import { NO_DATA, SCORE_STOPS, TILE_KEY } from "./ramps";
@@ -210,7 +210,7 @@ export function buildStyle(s: S, dyn: Dynamic, opt: { animate: number } = { anim
   add({ id: "route-cross", type: "circle", source: "d-pins", filter: ["==", ["get", "t"], "cross"], minzoom: 12, paint: { "circle-radius": z(12, 3, 17, 8), "circle-color": ["match", ["get", "kind"], "signals", "#2fae88", "marked", "#efc245", "#dc4545"], "circle-stroke-color": "#ffffff", "circle-stroke-width": 2 } });
 
   return {
-    version: 8, name: "SafeSteps Baku", glyphs: `${absolute("map/fonts")}/{fontstack}/{range}.pbf`, sprite: absolute(`map/sprites/${dark ? "dark" : "light"}`), sources, layers: out,
+    version: 8, name: "SafeSteps Baku", glyphs: `${EMBED ? "parts://" : ""}${absolute("map/fonts")}/{fontstack}/{range}.pbf`, sprite: absolute(`map/sprites/${dark ? "dark" : "light"}`), sources, layers: out,
     light: { anchor: "map", color: dark ? "#cfe8dd" : "#ffffff", intensity: dark ? 0.3 : 0.16, position: [1.5, 215, 42] },
     sky: dark ? { "sky-color": "#0a1a22", "horizon-color": "#1c3a3c", "fog-color": "#10211f", "sky-horizon-blend": 0.6, "horizon-fog-blend": 0.6, "fog-ground-blend": 0.75, "atmosphere-blend": 0 } : { "sky-color": "#a9cfe0", "horizon-color": "#eef4ee", "fog-color": "#e9f0ea", "sky-horizon-blend": 0.7, "horizon-fog-blend": 0.7, "fog-ground-blend": 0.8, "atmosphere-blend": 0 },
   } as StyleSpecification;

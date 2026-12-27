@@ -8,8 +8,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { MercatorCoordinate, type CustomLayerInterface, type Map as GLMap } from "maplibre-gl";
-import { absolute } from "@/lib/base";
-import { PMTiles } from "pmtiles";
+import { archive } from "./pm";
 import type { Plan } from "@/engine/simulate";
 
 type P2 = [number, number];
@@ -106,7 +105,7 @@ export class StreetScene implements CustomLayerInterface {
   private async loadTrees() {
     const at = this.origin.join();
     try {
-      const pm = (canopy ??= new PMTiles(absolute("data/raster/canopy.pmtiles"))), z = 15, n = 2 ** z, out: { x: number; y: number; h: number }[] = [], R = REACH;
+      const pm = archive("raster/canopy"), z = 15, n = 2 ** z, out: { x: number; y: number; h: number }[] = [], R = REACH;
       const tx = (lon: number) => ((lon + 180) / 360) * n, ty = (lat: number) => ((1 - Math.asinh(Math.tan((lat * Math.PI) / 180)) / Math.PI) / 2) * n;
       const a = this.toLngLat([-R, R]), b = this.toLngLat([R, -R]), taken = new Set<string>();
       for (let X = Math.floor(tx(a[0])); X <= tx(b[0]); X++) for (let Y = Math.floor(ty(a[1])); Y <= ty(b[1]); Y++) {
@@ -197,7 +196,6 @@ export class StreetScene implements CustomLayerInterface {
   }
 }
 
-let canopy: PMTiles | null = null;
 interface Along { x: number; y: number; a: number; nx: number; ny: number }
 const length = (l: P2[]) => l.slice(1).reduce((s, p, i) => s + Math.hypot(p[0] - l[i][0], p[1] - l[i][1]), 0);
 /** Points every `gap` metres along a line with the direction of the line there. */

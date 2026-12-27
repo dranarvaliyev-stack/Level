@@ -1,5 +1,6 @@
 /** One engine for the whole app, in a worker where the browser allows it, on the main thread otherwise. */
 import { absolute } from "@/lib/base";
+import { readFile } from "@/lib/parts";
 import type { Engine } from "./engine";
 
 type Fn = { [K in keyof Engine]: Engine[K] extends (...a: infer A) => infer R ? (...a: A) => Promise<R> : never };
@@ -25,8 +26,7 @@ async function start(): Promise<Remote> {
   } catch (e) {
     if ((e as Error).message !== "worker") throw e;
     const [{ decode, gunzip }, { Engine }] = await Promise.all([import("./network"), import("./engine")]);
-    const r = await fetch(url);
-    const eng = new Engine(decode(await gunzip(await r.arrayBuffer()))) as any;
+    const eng = new Engine(decode(await gunzip(await readFile(url)))) as any;
     return new Proxy({} as Remote, { get: (_t, fn: string) => (fn === "then" ? undefined : async (...args: unknown[]) => eng[fn](...args)) });
   }
 }

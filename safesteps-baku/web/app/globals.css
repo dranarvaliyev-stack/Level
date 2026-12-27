@@ -20,8 +20,10 @@
   --color-hazard: #dc4545;
 
   --color-bg: var(--bg);
-  --color-panel: var(--panel);
-  --color-raised: var(--raised);
+  /* Not quite opaque on purpose, the eye cannot see it. When a fully opaque bar covers one end of the map canvas and
+     anything above the map moves, Chromium trims the canvas at the wrong end and leaves a blank strip. */
+  --color-panel: color-mix(in srgb, var(--panel) 99.6%, transparent);
+  --color-raised: color-mix(in srgb, var(--raised) 99.6%, transparent);
   --color-sunk: var(--sunk);
   --color-line: var(--line);
   --color-line2: var(--line2);

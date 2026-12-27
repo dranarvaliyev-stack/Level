@@ -5,6 +5,8 @@ import { clean, open, VIEWS } from "./helpers";
 /** Automatic accessibility rules (WCAG 2 A and AA) on every section, in light and dark. */
 for (const theme of ["light", "dark"] as const) for (const v of VIEWS) test(`${v || "home"}, ${theme}`, async ({ page }) => {
   await page.addInitScript((x) => localStorage.setItem("safesteps.theme", x), theme); await open(page, `/en/${v ? `${v}/` : ""}`); await page.waitForTimeout(1500);
+  // panels are 0.4% see-through (app/globals.css): make them solid here, so that every contrast is measured instead of skipped
+  await page.addStyleTag({ content: ":root{--color-panel:var(--panel)!important;--color-raised:var(--raised)!important}" });
   const r = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).exclude(".maplibregl-map").analyze();
   expect(r.violations.map((x) => `${x.id}: ${x.nodes.length}× ${x.nodes.slice(0, 3).map((n) => `${n.target.join(" ")} — ${n.failureSummary?.split("\n").slice(1, 2).join(" ").trim().slice(0, 170)}`).join(" | ")}`)).toEqual([]); await clean(page);
 });
