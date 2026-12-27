@@ -9,7 +9,7 @@ type S = ReturnType<typeof useStore.getState>;
 type Expr = ExpressionSpecification;
 export interface Dynamic {
   routes: GeoJSON.FeatureCollection; pins: GeoJSON.FeatureCollection; walkshed: GeoJSON.FeatureCollection; reports: GeoJSON.FeatureCollection; sim: GeoJSON.FeatureCollection; highlight: GeoJSON.FeatureCollection;
-}
+ /** a street name that is not written on the map while its 3D scene is open */ hideRoad?: string | null; }
 export const EMPTY: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
 export const emptyDynamic = (): Dynamic => ({ routes: EMPTY, pins: EMPTY, walkshed: EMPTY, reports: EMPTY, sim: EMPTY, highlight: EMPTY });
 
@@ -138,10 +138,11 @@ export function buildStyle(s: S, dyn: Dynamic, opt: { animate: number } = { anim
 
   // ---- walkshed, school zones
   if (L.schools) {
+    const one = s.selection?.type === "school"; // the open school has its own outline
     sources.walksheds = { type: "geojson", data: file("walksheds.geojson") };
     sources.grounds = { type: "geojson", data: file("school_grounds.geojson") };
-    add({ id: "school-zones", type: "fill", source: "walksheds", filter: ["==", ["get", "r"], 250], paint: { "fill-color": "#247ba0", "fill-opacity": 0.2 } });
-    add({ id: "school-zones-line", type: "line", source: "walksheds", filter: ["==", ["get", "r"], 250], paint: { "line-color": dark ? "#6cbbe0" : "#1c6687", "line-width": z(11, 0.6, 16, 2) } });
+    add({ id: "school-zones", type: "fill", source: "walksheds", filter: ["==", ["get", "r"], 250], paint: { "fill-color": "#247ba0", "fill-opacity": one ? 0 : 0.2 } });
+    add({ id: "school-zones-line", type: "line", source: "walksheds", filter: ["==", ["get", "r"], 250], paint: { "line-color": dark ? "#6cbbe0" : "#1c6687", "line-width": z(11, 0.6, 16, 2), "line-opacity": one ? 0 : 1 } });
     add({ id: "grounds", type: "fill", source: "grounds", minzoom: 13, paint: { "fill-color": "#247ba0", "fill-opacity": 0.5 } });
   }
   sources["d-walkshed"] = { type: "geojson", data: dyn.walkshed };
@@ -168,7 +169,7 @@ export function buildStyle(s: S, dyn: Dynamic, opt: { animate: number } = { anim
   // ---- simulation, routes, highlight
   sources["d-sim"] = { type: "geojson", data: dyn.sim };
   add({ id: "sim-area", type: "fill", source: "d-sim", filter: ["==", ["geometry-type"], "Polygon"], paint: { "fill-color": ["coalesce", ["get", "colour"], "#16a578"], "fill-opacity": 0.35 } });
-  add({ id: "sim-line", type: "line", source: "d-sim", filter: ["==", ["geometry-type"], "LineString"], layout: { "line-cap": "round" }, paint: { "line-color": ["coalesce", ["get", "colour"], "#16a578"], "line-width": z(13, 3, 17, 12), "line-opacity": 0.55 } });
+  add({ id: "sim-line", type: "line", source: "d-sim", filter: ["==", ["geometry-type"], "LineString"], layout: { "line-cap": "round" }, paint: { "line-color": ["coalesce", ["get", "colour"], "#16a578"], "line-width": z(13, 3, 17, 12), "line-opacity": z(15.6, 0.9, 16.7, 0) } });
   sources["d-routes"] = { type: "geojson", data: dyn.routes, lineMetrics: true };
   const active: any = ["==", ["get", "active"], 1];
   add({ id: "route-casing", type: "line", source: "d-routes", layout: { "line-cap": "round", "line-join": "round", "line-sort-key": ["get", "active"] }, paint: { "line-color": dark ? "#0b1513" : "#ffffff", "line-width": z(11, ["case", active, 7, 5], 16, ["case", active, 15, 10]), "line-opacity": ["case", active, 1, 0.75], "line-offset": z(12, ["*", ["get", "off"], 0.6], 16, ["*", ["get", "off"], 2.2]) } });
@@ -189,6 +190,7 @@ export function buildStyle(s: S, dyn: Dynamic, opt: { animate: number } = { anim
     if (l.id === "pois") { c.filter = ["in", ["get", "kind"], ["literal", KEEP_POIS]]; c.minzoom = 14; c.layout["text-size"] = 11; c.layout["text-optional"] = true; c.paint = { ...c.paint, "text-color": dark ? "#9fb5ac" : "#5a6d66", "text-halo-color": dark ? "#101a18" : "#f7f9f6", "text-halo-width": 1.2, "icon-opacity": 0.85 }; }
     if (l.id === "places_subplace") c.minzoom = 11.6; // below that the twelve districts are named instead
     if (sat) c.paint = { ...c.paint, "text-color": "#ffffff", "text-halo-color": "rgba(8,18,16,0.85)", "text-halo-width": 1.4 };
+    if (dyn.hideRoad && l.id.startsWith("roads_labels")) c.filter = ["all", c.filter, ["!=", "name", dyn.hideRoad]]; // the base style uses the older filter notation
     add(c);
   }
   add({ id: "district-label", type: "symbol", source: "district-points", maxzoom: 11.8, minzoom: 9, layout: { "symbol-placement": "point", "text-field": ["get", s.lang], "text-font": ["Noto Sans Medium"], "text-size": z(9, 11.5, 12, 16), "text-letter-spacing": 0.02, "text-allow-overlap": false }, paint: { "text-color": sat ? "#ffffff" : dark ? "#dce8e2" : "#173a30", "text-halo-color": sat ? "rgba(8,18,16,0.8)" : dark ? "#0f1a18" : "#f7f9f6", "text-halo-width": 1.8 } });

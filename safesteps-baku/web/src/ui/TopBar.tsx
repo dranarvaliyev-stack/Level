@@ -45,14 +45,14 @@ export function TopBar() {
           <Mark size={30} />
           <span className="text-[17px] font-semibold tracking-[-0.02em]">SafeSteps <span className="font-normal text-ink2">Baku</span></span>
         </a>
-        <nav aria-label={t("Main", "Əsas")} className="hidden min-w-0 flex-1 items-stretch self-stretch min-[1240px]:flex">
+        <nav aria-label={t("Main", "Əsas")} className="hidden min-w-0 flex-1 items-stretch self-stretch min-[1272px]:flex">
           {nav.map((n) => (
-            <a key={n.id} {...link(n.id)} className={cx("relative flex items-center whitespace-nowrap px-[11px] text-[14px] transition-colors", view === n.id ? "font-semibold text-ink" : "text-ink2 hover:text-ink")}>
-              {n.short}{view === n.id && <span className="absolute inset-x-[11px] bottom-0 h-[2.5px] rounded-t bg-emerald" />}
+            <a key={n.id} {...link(n.id)} className={cx("relative flex items-center whitespace-nowrap px-[7px] text-[14px] min-[1340px]:px-[11px] transition-colors", view === n.id ? "font-semibold text-ink" : "text-ink2 hover:text-ink")}>
+              {n.short}{view === n.id && <span className="absolute inset-x-[7px] bottom-0 min-[1340px]:inset-x-[11px] h-[2.5px] rounded-t bg-emerald" />}
             </a>
           ))}
         </nav>
-        <span className="min-w-0 flex-1 truncate text-center text-[14px] font-medium text-ink2 min-[1240px]:hidden max-sm:hidden">{view !== "home" && nav.find((n) => n.id === view)?.full}</span>
+        <span className="min-w-0 flex-1 truncate text-center text-[14px] font-medium text-ink2 min-[1272px]:hidden max-sm:hidden">{view !== "home" && nav.find((n) => n.id === view)?.full}</span>
         <span className="flex-1 sm:hidden" />
         <button type="button" className="icon-btn" onClick={() => setFind(true)} aria-label={t("Search streets, schools and parks", "Küçə, məktəb və park axtar")} title={`${t("Search", "Axtarış")}  /`}><Icon name="search" /></button>
         <button type="button" className="icon-btn text-[13px] font-semibold" onClick={() => setLang(lang === "az" ? "en" : "az")} aria-label={lang === "az" ? "Switch to English" : "Azərbaycan dilinə keç"}>{lang === "az" ? "EN" : "AZ"}</button>
@@ -60,10 +60,10 @@ export function TopBar() {
         <button type="button" onClick={() => set({ assistant: !assistant })} aria-pressed={assistant} className="ml-1 flex h-10 items-center gap-2 rounded-lg bg-accent px-3 text-[14px] font-semibold text-accent-ink transition-colors hover:bg-[color-mix(in_oklab,var(--accent)_86%,var(--color-emerald))]">
           <Icon name="chat" size={19} /><span className="max-md:sr-only">{t("Ask the Guardian", "Bələdçiyə sual ver")}</span>
         </button>
-        <button type="button" data-menu className="icon-btn min-[1240px]:hidden" aria-expanded={menu} aria-label={t("Menu", "Menyu")} onClick={() => set({ menu: !menu })}><Icon name={menu ? "close" : "menu"} /></button>
+        <button type="button" data-menu className="icon-btn min-[1272px]:hidden" aria-expanded={menu} aria-label={t("Menu", "Menyu")} onClick={() => set({ menu: !menu })}><Icon name={menu ? "close" : "menu"} /></button>
       </div>
       {menu && (
-        <div ref={menuRef} className="absolute right-2 top-[60px] w-[min(340px,calc(100vw-16px))] rounded-xl border border-line bg-panel p-2 shadow-float min-[1240px]:hidden">
+        <div ref={menuRef} className="absolute right-2 top-[60px] w-[min(340px,calc(100vw-16px))] rounded-xl border border-line bg-panel p-2 shadow-float min-[1272px]:hidden">
           <nav aria-label={t("Sections", "Bölmələr")}>
             {nav.map((n) => <a key={n.id} {...link(n.id)} className={cx("flex min-h-[46px] items-center gap-3 rounded-lg px-3 text-[15.5px]", view === n.id ? "bg-tint font-semibold" : "hover:bg-sunk")}><Icon name={n.icon} className="text-ink2" />{n.full}</a>)}
           </nav>

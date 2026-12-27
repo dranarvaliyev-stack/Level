@@ -11,13 +11,13 @@ const SHORT: Record<Indicator, readonly [string, string]> = { road: ["Road safet
 /** Eight indicators at once. An unknown one breaks the outline instead of pretending to be zero. */
 export function Radar({ values, compare, compareLabel, label }: { values: Scores; compare?: Scores; compareLabel?: string; label: string }) {
   const [hot, setHot] = useState<number | null>(null), t = useT(), n = useNum(), name = useIndicatorName();
-  const S = 330, C = S / 2, R = 104;
+  const S = 330, C = S / 2, R = 112;
   const path = (s: Scores) => { const p = INDICATORS.map((k, i) => (s[k] == null ? null : radarPoint(i, s[k]!, R, C))); let d = "", pen = false; const N = p.length; for (let q = 0; q <= N; q++) { const x = p[q % N]; if (!x) { pen = false; continue; } if (q === N && !pen) break; d += `${pen ? "L" : "M"}${x[0].toFixed(1)} ${x[1].toFixed(1)}`; pen = true; } return d; };
   const full = (s: Scores) => INDICATORS.map((k, i) => radarPoint(i, s[k] ?? 0, R, C)).map((p) => p.map((v) => v.toFixed(1)).join(",")).join(" ");
   const act = hot == null ? null : INDICATORS[hot];
   return (
     <figure className="relative">
-      <svg viewBox={`0 0 ${S} ${S - 26}`} className="w-full" role="img" aria-label={`${label}. ${INDICATORS.map((i) => `${name(i)}: ${values[i] == null ? t("unknown", "naməlum") : n(values[i])}`).join(", ")}`}>
+      <svg viewBox={`-38 0 ${S + 76} ${S - 26}`} className="w-full" role="img" aria-label={`${label}. ${INDICATORS.map((i) => `${name(i)}: ${values[i] == null ? t("unknown", "naməlum") : n(values[i])}`).join(", ")}`}>
         <g transform="translate(0,-13)">
           {[25, 50, 75, 100].map((v) => <polygon key={v} points={INDICATORS.map((_, i) => radarPoint(i, v, R, C).join(",")).join(" ")} fill="none" stroke="var(--line)" strokeWidth={v === 100 ? 1.4 : 1} />)}
           {INDICATORS.map((k, i) => { const [x, y] = radarPoint(i, 100, R, C), [lx, ly] = radarPoint(i, 121, R, C); const un = values[k] == null; return (

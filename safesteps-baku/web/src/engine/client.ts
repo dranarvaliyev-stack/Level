@@ -3,7 +3,7 @@ import { absolute } from "@/lib/base";
 import type { Engine } from "./engine";
 
 type Fn = { [K in keyof Engine]: Engine[K] extends (...a: infer A) => infer R ? (...a: A) => Promise<R> : never };
-export type Remote = Pick<Fn, "block" | "nearest" | "compare" | "lines" | "streetOf" | "rank" | "zone" | "around" | "distances" | "simulate" | "stats" | "csv">;
+export type Remote = Pick<Fn, "block" | "shapes" | "stretch" | "nearest" | "compare" | "lines" | "streetOf" | "rank" | "zone" | "around" | "streetsAround" | "distances" | "simulate" | "stats" | "csv">;
 
 let p: Promise<Remote> | null = null;
 export function engine(): Promise<Remote> {

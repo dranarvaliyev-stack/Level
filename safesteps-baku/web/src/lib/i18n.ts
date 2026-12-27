@@ -8,11 +8,10 @@ export type Text = readonly [en: string, az: string];
 export const pick = (t: Text, lang: Lang) => t[lang === "az" ? 1 : 0];
 export type Tr = (en: string, az: string) => string;
 
-export function useT(): Tr {
-  const lang = useStore((s) => s.lang);
-  return (en, az) => (lang === "az" ? az : en);
-}
-export const trFor = (lang: Lang): Tr => (en, az) => (lang === "az" ? az : en);
+/** One function per language for the whole life of the page, so that effects may depend on it. */
+const TR: Record<Lang, Tr> = { en: (en) => en, az: (_, az) => az };
+export const trFor = (lang: Lang): Tr => TR[lang];
+export const useT = (): Tr => TR[useStore((s) => s.lang)];
 
 const nf = new Map<string, Intl.NumberFormat>();
 /** Azerbaijani writes 1 234,5 and English 1,234.5. */
@@ -21,10 +20,9 @@ export function num(v: number, lang: Lang, digits = 0): string {
   if (!nf.has(k)) nf.set(k, new Intl.NumberFormat(lang === "az" ? "de-DE" : "en-GB", { minimumFractionDigits: digits, maximumFractionDigits: digits }));
   return nf.get(k)!.format(v);
 }
-export function useNum() {
-  const lang = useStore((s) => s.lang);
-  return (v: number | null | undefined, digits = 0) => (v == null || !Number.isFinite(v) ? "–" : num(v, lang, digits));
-}
+type Num = (v: number | null | undefined, digits?: number) => string;
+const NUM: Record<Lang, Num> = { en: (v, d = 0) => (v == null || !Number.isFinite(v) ? "–" : num(v, "en", d)), az: (v, d = 0) => (v == null || !Number.isFinite(v) ? "–" : num(v, "az", d)) };
+export const useNum = (): Num => NUM[useStore((s) => s.lang)];
 const MONTHS: Record<Lang, string[]> = {
   en: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
   az: ["yan", "fev", "mar", "apr", "may", "iyn", "iyl", "avq", "sen", "okt", "noy", "dek"],

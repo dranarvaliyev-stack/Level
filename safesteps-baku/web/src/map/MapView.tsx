@@ -47,7 +47,7 @@ export default function MapView() {
     map.on("error", (e) => { if (!/AbortError|signal is aborted/i.test(String(e.error?.message))) console.warn("map:", e.error?.message); });
 
     // anything that changes how the map looks
-    const look = (s: ReturnType<typeof useStore.getState>) => [s.theme, s.lang, s.basemap, s.threeD, s.layers, s.layerOpacity, s.colourBy, s.airMode, s.greenMode, s.heatMode, s.timeline.on, s.timeline.left, s.view];
+    const look = (s: ReturnType<typeof useStore.getState>) => [s.theme, s.lang, s.basemap, s.threeD, s.layers, s.layerOpacity, s.colourBy, s.airMode, s.greenMode, s.heatMode, s.timeline.on, s.timeline.left, s.view, s.selection?.type === "school"];
     let last = look(s0);
     const un = useStore.subscribe((s) => { const l = look(s); if (l.some((x, i) => x !== last[i])) { last = l; sync(); } if (s.highlight !== hl) { hl = s.highlight; bus.set({ highlight: s.highlight?.geojson ?? { type: "FeatureCollection", features: [] } }); } });
     let hl = s0.highlight;

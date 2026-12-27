@@ -21,6 +21,17 @@ export interface RankQuery {
 export interface Zone { blocks: number; metres: number; score: number | null; low: number | null; high: number | null; confidence: number; sub: Scores; known: Record<Indicator, number>; canopy: number; lst: number | null; shade14: number; traffic: number; db: number; pm25: number | null; ids: number[]; children: number }
 
 const u = (v: number) => (v === UNKNOWN ? null : v);
+/** Point halfway along a line. */
+export function middle(L: [number, number][]): [number, number] {
+  let total = 0; for (let i = 1; i < L.length; i++) total += metres(L[i - 1][0], L[i - 1][1], L[i][0], L[i][1]);
+  let run = 0; for (let i = 1; i < L.length; i++) { const d = metres(L[i - 1][0], L[i - 1][1], L[i][0], L[i][1]); if (run + d >= total / 2 && d > 0) { const t = (total / 2 - run) / d; return [L[i - 1][0] + (L[i][0] - L[i - 1][0]) * t, L[i - 1][1] + (L[i][1] - L[i - 1][1]) * t]; } run += d; }
+  return L[0];
+}
+/** Compass direction in which a line leaves one of its ends. */
+export function bearingFrom(L: [number, number][], start: boolean): number {
+  const a = start ? L[0] : L[L.length - 1], b = start ? L[1] : L[L.length - 2];
+  return (Math.atan2((b[0] - a[0]) * Math.cos((a[1] * Math.PI) / 180), b[1] - a[1]) * 180) / Math.PI;
+}
 
 export class Engine {
   readonly router: Router;
@@ -48,6 +59,26 @@ export class Engine {
   compare(a: [number, number], b: [number, number], p: Profile): Route[] { return this.router.compare(a, b, p); }
 
   lines(ids: number[]): [number, number][][] { return ids.map((e) => edgeLine(this.g, e)); }
+
+  /** Outline, class and length of blocks, for drawing them. */
+  shapes(ids: number[]): { line: [number, number][]; cls: string; metres: number }[] { const g = this.g; return ids.map((e) => ({ line: edgeLine(g, e), cls: g.classes[g.cls[e]], metres: g.len[e] })); }
+
+  /** What one sees of a street from one spot: the same name (both carriageways) near the block, or the straight way on where a street has no name. */
+  stretch(id: number, radius = 130): number[] {
+    const g = this.g, c = middle(edgeLine(g, id)), nm = g.name[id], close = (e: number) => { const m = middle(edgeLine(g, e)); return metres(c[0], c[1], m[0], m[1]) <= radius; };
+    if (nm) { const ids: number[] = []; for (let e = 0; e < g.edges; e++) if (g.name[e] === nm && (e === id || (metres(c[0], c[1], g.lon[g.u[e]], g.lat[g.u[e]]) < radius * 4 && close(e)))) ids.push(e); return ids; }
+    const ids = [id], used = new Set(ids);
+    for (const from of [g.u[id], g.v[id]]) {
+      let n = from, prev = id;
+      for (let hop = 0; hop < 12; hop++) {
+        const back = bearingFrom(edgeLine(g, prev), g.u[prev] === n); let next = -1, best = 50;
+        for (let i = g.adjStart[n]; i < g.adjStart[n + 1]; i++) { const e = g.adj[i] >> 1; if (used.has(e) || g.cls[e] !== g.cls[id] || g.name[e]) continue; const turn = Math.abs(((bearingFrom(edgeLine(g, e), g.u[e] === n) - back + 540) % 360) - 180), bend = 180 - turn; if (bend < best) { best = bend; next = e; } }
+        if (next < 0 || !close(next)) break;
+        ids.push(next); used.add(next); n = g.u[next] === n ? g.v[next] : g.u[next]; prev = next;
+      }
+    }
+    return ids;
+  }
 
   /** All blocks of the same street name in the same district, reached from one block. */
   streetOf(id: number): StreetSummary | null {
@@ -122,6 +153,9 @@ export class Engine {
     for (const n of seen.keys()) for (let i = g.adjStart[n]; i < g.adjStart[n + 1]; i++) ids.add(g.adj[i] >> 1);
     return this.zone([...ids]);
   }
+
+  /** The same without yards, paths and separately mapped footways: the streets somebody could redesign. */
+  streetsAround(lon: number, lat: number, limit: number): number[] { const z = this.around(lon, lat, limit); return z ? z.ids.filter((e) => this.g.cls[e] < 8 || this.g.cls[e] === 9) : []; }
 
   /** Walking distance from a point to each of many places, null when beyond the limit. */
   distances(from: [number, number], places: [number, number][], limit = 1300): (number | null)[] {
