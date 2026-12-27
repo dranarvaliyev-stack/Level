@@ -39,7 +39,7 @@ uv run python scripts/load_data.py           # fills districts, schools and stre
 ```
 
 Then build the site with `NEXT_PUBLIC_API_URL` set to the API's address. Any host that runs a container works
-(Railway, Render, Fly.io, a small server). It needs about 600 MB of memory because of the photo models, and a disk for `PHOTO_DIR`.
+(Railway, Render, Fly.io, a small server). It used about 260 MB of memory in tests, photo models included. Give it 512 MB and a disk for `PHOTO_DIR`.
 
 ## After a data update
 

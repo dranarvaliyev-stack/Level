@@ -16,7 +16,7 @@ export const clean = (page: Page) => expect(trouble.get(page) ?? []).toEqual([])
 /** The map has drawn what it was asked to draw. */
 export const drawn = (page: Page) => page.waitForFunction(() => { const m = (window as any).__map; return m && m.isStyleLoaded() && !m.isMoving() && m.areTilesLoaded(); }, null, { timeout: 45_000 });
 export const layerThere = (page: Page, id: string) => page.waitForFunction((x) => !!(window as any).__map?.getLayer(x), id, { timeout: 20_000 });
-export const source = (page: Page, id: string) => page.evaluate((x) => { const s = (window as any).__map.getSource(x); return s?.serialize?.().data?.features?.length ?? s?._data?.geojson?.features?.length ?? 0; }, id);
+export const source = (page: Page, id: string) => page.evaluate((x) => { const s = (window as any).__map?.getSource(x); return s?.serialize?.().data?.features?.length ?? s?._data?.geojson?.features?.length ?? 0; }, id);
 /** Put a place in the middle of the visible map and press on it. */
 export async function press(page: Page, lon: number, lat: number, zoom = 17) {
   await page.evaluate(([x, y, z]) => (window as any).__map.jumpTo({ center: [x, y], zoom: z, pitch: 0, bearing: 0, padding: { left: 0, right: 0, top: 0, bottom: 0 } }), [lon, lat, zoom]); await drawn(page);

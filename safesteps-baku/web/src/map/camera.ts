@@ -8,7 +8,12 @@ export function frameView(view: View) {
   const initial = first; first = false;
   bus.ready().then(() => {
     if (view === "home") { bus.padding = {}; if (!initial) bus.fly(HOME_CAMERA.center, HOME_CAMERA.zoom, { pitch: HOME_CAMERA.pitch, bearing: HOME_CAMERA.bearing, duration: 2600 }); return; }
-    if (initial) { requestAnimationFrame(() => bus.fit([49.755, 40.335, 50.02, 40.475], { duration: 0, pitch: 0, bearing: 0 })); return; }
+    if (initial) {
+      // the panel is loaded a moment later and says how much of the map it covers: wait for it, unless something has moved the map by then
+      const at = String(bus.map?.getCenter());
+      const fit = (n: number) => { if (String(bus.map?.getCenter()) !== at || bus.map?.isMoving()) return; if (bus.padding.top == null && n < 40) { setTimeout(() => fit(n + 1), 75); return; } bus.fit([49.755, 40.335, 50.02, 40.475], { duration: 0, pitch: 0, bearing: 0 }); };
+      fit(0); return;
+    }
     const to: Partial<Record<View, () => void>> = {
       map: () => bus.fit([49.755, 40.335, 50.02, 40.475], { pitch: 0, bearing: 0, duration: 2200 }),
       routes: () => bus.fit([49.79, 40.355, 49.90, 40.42], { pitch: 30, bearing: 0, duration: 2000 }),
