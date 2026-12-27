@@ -213,6 +213,24 @@ def park_access(e, N, m):
     return np.minimum(d[e.u.values], d[e.v.values]) + e.length.values / 2
 
 
+def weighted_quantiles(v: np.ndarray, w: np.ndarray, q=(0.1, 0.25, 0.5, 0.75, 0.9)) -> list[float]:
+    """Quantiles of v where every value counts as often as its weight says."""
+    ok = np.isfinite(v) & (w > 0)
+    v, w = v[ok], w[ok]
+    o = np.argsort(v, kind="stable")
+    c = np.cumsum(w[o]) - 0.5 * w[o]
+    return [round(float(x), 1) for x in np.interp(np.array(q) * w.sum(), c, v[o])]
+
+
+CROSS_BINS = (75, 150, 300, 1000)
+
+
+def crossing_bins(cross_m: np.ndarray, length: np.ndarray) -> list[float]:
+    """Share of road length (%) by distance to the next mapped crossing: up to 75, 150, 300, 1000 m and beyond."""
+    b = np.digitize(cross_m, CROSS_BINS, right=True)
+    return [round(float(length[b == i].sum() / max(length.sum(), 1)) * 100, 1) for i in range(len(CROSS_BINS) + 1)]
+
+
 def district_stats(e, schools, rep):
     d = gpd.read_file(WORK / "districts.gpkg").set_index("id")
     # children per district from the population grid itself, not from streets
@@ -260,6 +278,8 @@ def district_stats(e, schools, rep):
         pop_thr = (ex.cls.values >= 1) & (ex.cls.values <= MAJOR) & (ex.u18.values > POPULATED)
         r["through_km"] = round(L[pop_thr].sum() / 1000, 1)
         r["gap_pct"] = round(float(L[pop_thr & (ex.cross_m.values > 150)].sum() / max(L[pop_thr].sum(), 1)) * 100, 1)
+        r["cross_bins_pct"] = crossing_bins(ex.cross_m.values[pop_thr], L[pop_thr])
+        r["score_q"] = weighted_quantiles(ex.score.values.astype(float), w)
         r["park15_pct"] = round(float(w[ex.park_m.values <= WALK_15_MIN].sum() / w.sum()) * 100, 1)
         r["pm25"] = round(av("pm25"), 1); r["lst"] = round(av("lst"), 1); r["shade14"] = round(av("shade14"), 1); r["canopy_street"] = round(av("canopy"), 1); r["db"] = round(av("db"), 1)
         r["loud_pct"] = round(float(w[ex.db.values >= 65].sum() / w.sum()) * 100, 1)

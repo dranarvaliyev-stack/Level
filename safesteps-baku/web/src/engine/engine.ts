@@ -17,6 +17,8 @@ export interface StreetSummary { name: string; nameEn: string; district: string;
 export interface RankQuery {
   by: "cesi" | Indicator | "canopy" | "lst" | "shade14" | "traffic" | "db" | "gap";
   order: "worst" | "best"; district?: string; limit?: number; minMetres?: number; kind?: "all" | "through" | "local" | "foot"; near?: { lon: number; lat: number; metres: number };
+  /** only blocks where children live, about two or more per 100 m square */
+  lived?: boolean;
 }
 export interface Zone { blocks: number; metres: number; score: number | null; low: number | null; high: number | null; confidence: number; sub: Scores; known: Record<Indicator, number>; canopy: number; lst: number | null; shade14: number; traffic: number; db: number; pm25: number | null; ids: number[]; children: number }
 
@@ -86,7 +88,16 @@ export class Engine {
     if (!nm) return null;
     const ids: number[] = [];
     for (let e = 0; e < g.edges; e++) if (g.name[e] === nm && g.dist[e] === g.dist[id]) ids.push(e);
-    return this.summary(ids, "cesi");
+    return this.summary(this.apart(ids).find((c) => c.includes(id)) ?? [id], "cesi");
+  }
+
+  /** One name can belong to several streets of a district, in different settlements. Pieces more than about 300 m apart are separate streets. */
+  private apart(ids: number[]): number[][] {
+    if (ids.length < 2) return [ids];
+    const g = this.g, cell = 300, k = 111_320 * 0.762, at = new Map<string, number>(), up = ids.map((_, i) => i), root = (i: number): number => (up[i] === i ? i : (up[i] = root(up[i])));
+    ids.forEach((e, i) => { for (const n of [g.u[e], g.v[e]]) { const x = Math.floor((g.lon[n] * k) / cell), y = Math.floor((g.lat[n] * 111_132) / cell); for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const j = at.get(`${x + a},${y + b}`); if (j != null) up[root(j)] = root(i); } at.set(`${x},${y}`, i); } });
+    const out = new Map<number, number[]>(); ids.forEach((e, i) => { const r = root(i), c = out.get(r); if (c) c.push(e); else out.set(r, [e]); });
+    return [...out.values()];
   }
 
   private summary(ids: number[], by: RankQuery["by"]): StreetSummary {
@@ -108,11 +119,12 @@ export class Engine {
       if (q.kind === "local" && (c <= MAJOR || c > 8)) continue;
       if (q.kind === "foot" && !FOOT_CLASSES.has(c)) continue;
       if (q.near && metres(q.near.lon, q.near.lat, g.lon[g.u[e]], g.lat[g.u[e]]) > q.near.metres) continue;
+      if (q.lived && (g.u18[e] === UNKNOWN || g.u18[e] < 8)) continue;
       const k = g.name[e] * 16 + g.dist[e], a = groups.get(k);
       if (a) a.push(e); else groups.set(k, [e]);
     }
     const out: StreetSummary[] = [];
-    for (const ids of groups.values()) {
+    for (const all of groups.values()) for (const ids of this.apart(all)) {
       let L = 0; for (const e of ids) L += g.len[e];
       if (L < (q.minMetres ?? 250)) continue;
       const s = this.summary(ids, q.by);

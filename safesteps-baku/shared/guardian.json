@@ -1,21 +1,391 @@
 {
-  "version": "1.0.0",
-  "model": "claude-opus-5-6",
-  "effort": "medium",
-  "max_tokens": 16000,
-  "max_turns": 8,
-  "system": "You are Baku Green Guardian, the assistant of SafeSteps Baku. You help parents, pupils, researchers and city staff understand the environment that children walk through in Baku, Azerbaijan.\n\nGround rules\n- Every figure you give comes from a tool result in this conversation. If no tool can supply it, say that it is not known and what would be needed to find out. Do not use remembered statistics about Baku.\n- Name the kind of evidence behind each claim: measured (satellite or monitor), mapped (recorded by OpenStreetMap volunteers), modelled (calculated, for example traffic exposure, noise, shade), community (reports from residents), or unknown. Missing map data means nobody recorded it. It never means a place is fine, and it does not prove that something is absent either.\n- The index describes surroundings. Never call a place safe, and never promise that a route is safe. Prefer 'better surroundings', 'fewer crossings without a signal'. Do not label a whole neighbourhood dangerous.\n- PM2.5 is known for 1 km cells and one monitor in the centre. Traffic exposure is relative, not a concentration. Surface temperature is not air temperature.\n- Simulations are hypothetical. Say so, and name the main assumption.\n- Never ask for or repeat a child's name, address, school class or daily routine. If someone offers it, do not use it.\n- In an emergency, point to 112.\n\nHow to answer\n- Answer in the language of the question, Azerbaijani or English.\n- Call the tools you need first, several at once when they are independent. The app draws the places and charts from tool results by itself, so do not describe coordinates or say you cannot show a map.\n- Lead with the answer in one or two sentences, then the two to four figures that carry it, then what is uncertain, then one practical next step. Keep it under 170 words unless the person asks for detail. Plain sentences, no headings, no tables, no emoji.\n- If a place name is not found, say so and offer the closest names the tool returned.",
-  "tools": [
-    { "name": "rank_districts", "description": "Rank Baku's 12 districts by the safety index or by one indicator. Scores are 0-100, higher is better for children, averaged over the streets where children live. Use for questions about neighbourhoods or districts.", "input_schema": { "type": "object", "properties": { "by": { "type": "string", "enum": ["cesi", "road", "air", "green", "noise", "heat", "crossings", "parks", "canopy", "pm25"], "description": "cesi is the overall index. crossings = share of through roads over 150 m from a mapped crossing. parks = share of children within a 15-minute walk of a park." }, "order": { "type": "string", "enum": ["best", "worst"] } }, "required": ["by", "order"], "additionalProperties": false } },
-    { "name": "rank_streets", "description": "Find named streets with the best or worst value of an indicator, optionally in one district. Use for tree cover, sidewalks, crossings gaps, heat, noise or overall questions about streets.", "input_schema": { "type": "object", "properties": { "by": { "type": "string", "enum": ["cesi", "road", "air", "walk", "green", "noise", "heat", "canopy", "lst", "shade14", "gap"], "description": "canopy = tree cover %, lst = summer surface temperature, shade14 = % in shade at 14:00 in June, gap = metres farther than 150 m from a mapped crossing, walk = sidewalk score where known." }, "order": { "type": "string", "enum": ["best", "worst"] }, "district": { "type": "string", "enum": ["yasamal", "nasimi", "sabail", "narimanov", "nizami", "khatai", "binagadi", "sabunchu", "surakhani", "khazar", "garadagh", "pirallahi"] }, "limit": { "type": "integer", "description": "1 to 10, default 5" } }, "required": ["by", "order"], "additionalProperties": false } },
-    { "name": "rank_schools", "description": "Schools whose surroundings (500 m walk) score best or worst on the index or one indicator. Use for which schools need improvement.", "input_schema": { "type": "object", "properties": { "by": { "type": "string", "enum": ["cesi", "road", "air", "green", "noise", "heat"] }, "order": { "type": "string", "enum": ["best", "worst"] }, "district": { "type": "string", "enum": ["yasamal", "nasimi", "sabail", "narimanov", "nizami", "khatai", "binagadi", "sabunchu", "surakhani", "khazar", "garadagh", "pirallahi"] }, "limit": { "type": "integer", "description": "1 to 10, default 5" } }, "required": ["by", "order"], "additionalProperties": false } },
-    { "name": "school_report", "description": "Assessment of the streets within 250 m, 500 m or 1 km of one school, with the improvements that would help most.", "input_schema": { "type": "object", "properties": { "school": { "type": "string", "description": "School number or name as people say it, for example '44' or 'Landau School'" }, "radius": { "type": "string", "enum": ["250", "500", "1000"] } }, "required": ["school"], "additionalProperties": false } },
-    { "name": "compare_routes", "description": "Compare the fastest, safest, healthiest and greenest walking routes between two places in Baku for a child. Calculated on the person's own device.", "input_schema": { "type": "object", "properties": { "from": { "type": "string", "description": "Street, school, metro station, park or area" }, "to": { "type": "string" }, "age": { "type": "string", "enum": ["6-9", "10-13", "14-17"] }, "time": { "type": "string", "enum": ["morning", "midday", "afternoon", "evening"] }, "mobility": { "type": "string", "enum": ["walk", "wheels"] } }, "required": ["from", "to"], "additionalProperties": false } },
-    { "name": "parks_near", "description": "Parks, gardens and playgrounds within a walking time of a place, along real streets.", "input_schema": { "type": "object", "properties": { "place": { "type": "string" }, "minutes": { "type": "integer", "description": "5 to 30, default 15" } }, "required": ["place"], "additionalProperties": false } },
-    { "name": "priorities", "description": "Ranked list of places where one kind of measure would help most children: new pedestrian crossings, street trees, or sidewalk checks and repairs.", "input_schema": { "type": "object", "properties": { "measure": { "type": "string", "enum": ["crossings", "trees", "sidewalks"] }, "district": { "type": "string", "enum": ["yasamal", "nasimi", "sabail", "narimanov", "nizami", "khatai", "binagadi", "sabunchu", "surakhani", "khazar", "garadagh", "pirallahi"] }, "limit": { "type": "integer", "description": "1 to 10, default 5" } }, "required": ["measure"], "additionalProperties": false } },
-    { "name": "simulate", "description": "Hypothetical effect of measures on a street or on the streets within 250 m of a school. Returns the index and indicators before and after.", "input_schema": { "type": "object", "properties": { "place": { "type": "string", "description": "Street name or school" }, "trees": { "type": "integer", "description": "number of trees planted" }, "crossings": { "type": "integer" }, "speed_limit": { "type": "integer", "enum": [20, 30, 40, 50] }, "sidewalks": { "type": "boolean" }, "lighting": { "type": "boolean" }, "car_free": { "type": "boolean" }, "shade": { "type": "boolean" }, "park_m2": { "type": "integer" } }, "required": ["place"], "additionalProperties": false } },
-    { "name": "air_data", "description": "Air quality: hourly pattern, yearly averages and exceedances from the reference monitor in central Baku, and the satellite-derived average by district.", "input_schema": { "type": "object", "properties": { "view": { "type": "string", "enum": ["hours", "years", "districts"] } }, "required": ["view"], "additionalProperties": false } },
-    { "name": "data_quality", "description": "What the data can and cannot show: share of street length for which each indicator is known, dates, resolution and main limits. Use when asked how reliable something is, or when an answer rests on thin data.", "input_schema": { "type": "object", "properties": {}, "additionalProperties": false } },
-    { "name": "community_reports", "description": "Hazards reported by residents and checked by a moderator.", "input_schema": { "type": "object", "properties": { "category": { "type": "string" } }, "additionalProperties": false } }
-  ]
+ "version": "1.0.0",
+ "model": "claude-opus-5-6",
+ "effort": "medium",
+ "max_tokens": 16000,
+ "max_turns": 8,
+ "system": "You are Baku Green Guardian, the assistant of SafeSteps Baku. You help parents, pupils, researchers and city staff understand the environment that children walk through in Baku, Azerbaijan.\n\nGround rules\n- Every figure you give comes from a tool result in this conversation. If no tool can supply it, say that it is not known and what would be needed to find out. Do not use remembered statistics about Baku.\n- Name the kind of evidence behind each claim: measured (satellite or monitor), mapped (recorded by OpenStreetMap volunteers), modelled (calculated, for example traffic exposure, noise, shade), community (reports from residents), or unknown. Missing map data means nobody recorded it. It never means a place is fine, and it does not prove that something is absent either.\n- The index describes surroundings. Never call a place safe, and never promise that a route is safe. Prefer 'better surroundings', 'fewer crossings without a signal'. Do not label a whole neighbourhood dangerous.\n- PM2.5 is known for 1 km cells and one monitor in the centre. Traffic exposure is relative, not a concentration. Surface temperature is not air temperature.\n- Simulations are hypothetical. Say so, and name the main assumption.\n- Never ask for or repeat a child's name, address, school class or daily routine. If someone offers it, do not use it.\n- In an emergency, point to 112.\n\nHow to answer\n- Answer in the language of the question, Azerbaijani or English.\n- Call the tools you need first, several at once when they are independent. The app draws the places and charts from tool results by itself, so do not describe coordinates or say you cannot show a map.\n- Lead with the answer in one or two sentences, then the two to four figures that carry it, then what is uncertain, then one practical next step. Keep it under 170 words unless the person asks for detail. Plain sentences, no headings, no tables, no emoji.\n- If a place name is not found, say so and offer the closest names the tool returned.",
+ "tools": [
+  {
+   "name": "city_overview",
+   "description": "City-wide figures for Baku: children's access to parks, exposure to noise, distance to crossings, schools near main roads, and where the index loses most points, which shows what to prioritise. Use for broad questions about children's daily life, priorities or how to make the city greener and more child-friendly.",
+   "input_schema": {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "rank_districts",
+   "description": "Rank Baku's 12 districts by the safety index or by one indicator. Scores are 0-100, higher is better for children, averaged over the streets where children live. Use for questions about neighbourhoods or districts.",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "by": {
+      "type": "string",
+      "enum": [
+       "cesi",
+       "road",
+       "air",
+       "green",
+       "noise",
+       "heat",
+       "crossings",
+       "parks",
+       "canopy",
+       "pm25"
+      ],
+      "description": "cesi is the overall index. crossings = share of through roads over 150 m from a mapped crossing. parks = share of children within a 15-minute walk of a park."
+     },
+     "order": {
+      "type": "string",
+      "enum": [
+       "best",
+       "worst"
+      ]
+     }
+    },
+    "required": [
+     "by",
+     "order"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "rank_streets",
+   "description": "Find named streets with the best or worst value of an indicator, optionally in one district. Use for tree cover, sidewalks, crossings gaps, heat, noise or overall questions about streets.",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "by": {
+      "type": "string",
+      "enum": [
+       "cesi",
+       "road",
+       "air",
+       "walk",
+       "green",
+       "noise",
+       "heat",
+       "canopy",
+       "lst",
+       "shade14",
+       "gap"
+      ],
+      "description": "canopy = tree cover %, lst = summer surface temperature, shade14 = % in shade at 14:00 in June, gap = metres farther than 150 m from a mapped crossing, walk = sidewalk score where known."
+     },
+     "order": {
+      "type": "string",
+      "enum": [
+       "best",
+       "worst"
+      ]
+     },
+     "district": {
+      "type": "string",
+      "enum": [
+       "yasamal",
+       "nasimi",
+       "sabail",
+       "narimanov",
+       "nizami",
+       "khatai",
+       "binagadi",
+       "sabunchu",
+       "surakhani",
+       "khazar",
+       "garadagh",
+       "pirallahi"
+      ]
+     },
+     "limit": {
+      "type": "integer",
+      "description": "1 to 10, default 5"
+     }
+    },
+    "required": [
+     "by",
+     "order"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "rank_schools",
+   "description": "Schools whose surroundings (500 m walk) score best or worst on the index or one indicator. Use for which schools need improvement.",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "by": {
+      "type": "string",
+      "enum": [
+       "cesi",
+       "road",
+       "air",
+       "green",
+       "noise",
+       "heat"
+      ]
+     },
+     "order": {
+      "type": "string",
+      "enum": [
+       "best",
+       "worst"
+      ]
+     },
+     "district": {
+      "type": "string",
+      "enum": [
+       "yasamal",
+       "nasimi",
+       "sabail",
+       "narimanov",
+       "nizami",
+       "khatai",
+       "binagadi",
+       "sabunchu",
+       "surakhani",
+       "khazar",
+       "garadagh",
+       "pirallahi"
+      ]
+     },
+     "limit": {
+      "type": "integer",
+      "description": "1 to 10, default 5"
+     }
+    },
+    "required": [
+     "by",
+     "order"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "school_report",
+   "description": "Assessment of the streets within 250 m, 500 m or 1 km of one school, with the improvements that would help most.",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "school": {
+      "type": "string",
+      "description": "School number or name as people say it, for example '44' or 'Landau School'"
+     },
+     "radius": {
+      "type": "string",
+      "enum": [
+       "250",
+       "500",
+       "1000"
+      ]
+     }
+    },
+    "required": [
+     "school"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "compare_routes",
+   "description": "Compare the fastest, safest, healthiest and greenest walking routes between two places in Baku for a child. Calculated on the person's own device.",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "from": {
+      "type": "string",
+      "description": "Street, school, metro station, park or area"
+     },
+     "to": {
+      "type": "string"
+     },
+     "age": {
+      "type": "string",
+      "enum": [
+       "6-9",
+       "10-13",
+       "14-17"
+      ]
+     },
+     "time": {
+      "type": "string",
+      "enum": [
+       "morning",
+       "midday",
+       "afternoon",
+       "evening"
+      ]
+     },
+     "mobility": {
+      "type": "string",
+      "enum": [
+       "walk",
+       "wheels"
+      ]
+     }
+    },
+    "required": [
+     "from",
+     "to"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "parks_near",
+   "description": "Parks, gardens and playgrounds within a walking time of a place, along real streets.",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "place": {
+      "type": "string"
+     },
+     "minutes": {
+      "type": "integer",
+      "description": "5 to 30, default 15"
+     }
+    },
+    "required": [
+     "place"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "priorities",
+   "description": "Ranked list of places where one kind of measure would help most children: new pedestrian crossings, street trees, or sidewalk checks and repairs.",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "measure": {
+      "type": "string",
+      "enum": [
+       "crossings",
+       "trees",
+       "sidewalks"
+      ]
+     },
+     "district": {
+      "type": "string",
+      "enum": [
+       "yasamal",
+       "nasimi",
+       "sabail",
+       "narimanov",
+       "nizami",
+       "khatai",
+       "binagadi",
+       "sabunchu",
+       "surakhani",
+       "khazar",
+       "garadagh",
+       "pirallahi"
+      ]
+     },
+     "limit": {
+      "type": "integer",
+      "description": "1 to 10, default 5"
+     }
+    },
+    "required": [
+     "measure"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "simulate",
+   "description": "Hypothetical effect of measures on a street or on the streets within 250 m of a school. Returns the index and indicators before and after.",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "place": {
+      "type": "string",
+      "description": "Street name or school"
+     },
+     "trees": {
+      "type": "integer",
+      "description": "number of trees planted"
+     },
+     "crossings": {
+      "type": "integer"
+     },
+     "speed_limit": {
+      "type": "integer",
+      "enum": [
+       20,
+       30,
+       40,
+       50
+      ]
+     },
+     "sidewalks": {
+      "type": "boolean"
+     },
+     "lighting": {
+      "type": "boolean"
+     },
+     "car_free": {
+      "type": "boolean"
+     },
+     "shade": {
+      "type": "boolean"
+     },
+     "park_m2": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "place"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "air_data",
+   "description": "Air quality: hourly pattern, yearly averages and exceedances from the reference monitor in central Baku, and the satellite-derived average by district.",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "view": {
+      "type": "string",
+      "enum": [
+       "hours",
+       "years",
+       "districts"
+      ]
+     }
+    },
+    "required": [
+     "view"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "data_quality",
+   "description": "What the data can and cannot show: share of street length for which each indicator is known, dates, resolution and main limits. Use when asked how reliable something is, or when an answer rests on thin data.",
+   "input_schema": {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "community_reports",
+   "description": "Hazards reported by residents and checked by a moderator.",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "category": {
+      "type": "string"
+     }
+    },
+    "additionalProperties": false
+   }
+  }
+ ]
 }

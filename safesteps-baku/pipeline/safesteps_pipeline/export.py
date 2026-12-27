@@ -15,6 +15,7 @@ import pandas as pd
 import shapely
 
 from .cesi import CFG, IDS, classify, combine
+from .analysis import crossing_bins, weighted_quantiles
 from .config import CRS, DISTRICTS, RAW, SHARED, WEB_DATA, WORK
 from .streets import CLASSES, FOOT_ONLY, MAJOR
 
@@ -399,6 +400,7 @@ def research(e: gpd.GeoDataFrame) -> None:
         "median_cross_m": round(float(np.median(np.repeat(e.cross_m.values[pop], np.maximum(1, (L[pop] / 10).astype(int)))))),
         "children_park15_pct": round(float(child[e.park_m.values <= 1000].sum() / child.sum()) * 100, 1), "children_loud_pct": round(float(child[e.db.values >= 65].sum() / child.sum()) * 100, 1),
         "classes_pct": {n: round(float(child[cls == j].sum() / child.sum()) * 100, 1) for j, n in ((5, "very_favourable"), (4, "favourable"), (3, "moderate"), (2, "high"), (1, "very_high"), (0, "insufficient"))},
+        "score_q": weighted_quantiles(e.score.values.astype(float), child), "cross_bins_pct": crossing_bins(e.cross_m.values[pop], L[pop]),
         "canopy_children": round(float(np.average(e.canopy.values, weights=child)), 1),
         "school_major100_pct": round(float(np.mean([a["major_m"] <= 100 for a in sc])) * 100, 1), "school_cross250_pct": round(float(np.nanmean(r("250", "crossings") > 0)) * 100, 1),
         "school_park15_pct": round(float(np.mean([a["park"] is not None and a["park"]["m"] <= 1000 for a in sc])) * 100, 1), "school_sidewalk_known_median": round(float(np.nanmedian(r("500", "sidewalk_known_pct")))),

@@ -27,7 +27,7 @@ export default function Routes() {
   const [routes, setRoutes] = useState<Route[] | null>(null), [sel, setSel] = useState<Mode>("safest"), [busy, setBusy] = useState(false), [err, setErr] = useState("");
   const names: Record<Mode, string> = { fastest: t("Fastest", "Ən sürətli"), safest: t("Safest", "Ən təhlükəsiz"), healthiest: t("Healthiest", "Ən sağlam"), greenest: t("Greenest", "Ən yaşıl") };
 
-  useEffect(() => { const s = useStore.getState(); if (s.routeTo) { setB(s.routeTo); s.set({ routeTo: null }); } s.set({ layers: {}, selection: null }); return () => { bus.set({ routes: fc([]), pins: fc([]) }); }; }, []);
+  useEffect(() => { const s = useStore.getState(); if (s.routeFrom) setA(s.routeFrom); if (s.routeTo) setB(s.routeTo); s.set({ routeTo: null, routeFrom: null }); s.set({ layers: {}, selection: null }); return () => { bus.set({ routes: fc([]), pins: fc([]) }); }; }, []);
 
   // tap the map: first the start, then the destination
   const st = useRef({ a, b, picking }); st.current = { a, b, picking };

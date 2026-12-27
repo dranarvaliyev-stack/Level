@@ -26,7 +26,7 @@ export interface District {
   id: string; en: string; az: string; km2: number; u18: number; street_km: number; cesi: number; low: number; high: number; confidence: number;
   sub: Record<string, { score: number | null; known: number }>; classes_pct: Record<string, number>; through_km: number; gap_pct: number; park15_pct: number; pm25: number; lst: number; lst_built: number; shade14: number;
   canopy_street: number; canopy_pct: number; db: number; loud_pct: number; veg_pct: Record<string, number>; schools: number; school_major100_pct?: number; school_cross_pct?: number; school_park15_pct?: number; school_cesi?: number;
-  pm25_year: Record<string, number>; lon: number; lat: number; bbox: [number, number, number, number];
+  pm25_year: Record<string, number>; /** index on children's streets: 10, 25, 50, 75, 90% */ score_q: number[]; /** share of through-road length up to 75, 150, 300, 1000 m from a crossing, and beyond */ cross_bins_pct: number[]; lon: number; lat: number; bbox: [number, number, number, number];
 }
 export interface Air {
   monitor: { name: string; lon: number; lat: number; instrument: string; openaq: number; first: string; last: string; hours: number; days: number };
@@ -40,6 +40,6 @@ export interface Research {
   sensitivity: { runs: number; rank_corr_min: number; rank_corr_mean: number; mean_shift: number; same_class_pct: number };
   through_km: number; gap_pct: number; median_cross_m: number; children_park15_pct: number; children_loud_pct: number; classes_pct: Record<string, number>; canopy_children: number;
   school_major100_pct: number; school_cross250_pct: number; school_park15_pct: number; school_sidewalk_known_median: number; speed_source_pct: Record<string, number>;
-  ndvi_anchors: { bare: Record<string, number>; dense: Record<string, number> }; shade_street_pct: Record<string, number>;
+  ndvi_anchors: { bare: Record<string, number>; dense: Record<string, number> }; shade_street_pct: Record<string, number>; score_q: number[]; cross_bins_pct: number[];
 }
 export type SearchRow = [kind: string, name: string, en: string | 0, ru: string | 0, district: number, lon: number, lat: number, extra: number];

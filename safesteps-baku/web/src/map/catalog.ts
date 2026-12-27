@@ -49,7 +49,7 @@ export const LAYERS: LayerInfo[] = [
   {
     id: "noise", icon: "noise", group: "air", name: ["Noise pollution", "Səs-küy"],
     what: ["Estimated daytime traffic noise. No noise map of Baku has been published, so this is a model with assumed traffic.", "Gündüz nəqliyyat səs-küyünün təxmini. Bakının səs xəritəsi dərc olunmayıb, bu, fərz edilən trafiklə qurulmuş modeldir."],
-    source: [OSM, { text: "CRTN method (1988)", url: "https://en.wikipedia.org/wiki/Calculation_of_Road_Traffic_Noise" }], updated: ["Model on street data of 3 Jul 2026", "3 iyl 2026 küçə məlumatı ilə model"], resolution: ["10 m model grid", "10 m model şəbəkəsi"], evidence: "modelled", reliability: 2,
+    source: [OSM, { text: "CRTN method (1988)", url: "https://www.leicestershire.gov.uk/sites/default/files/field/pdf/2021/9/7/TG15-Calculation-of-Road-Traffic-Noise.pdf" }], updated: ["Model on street data of 3 Jul 2026", "3 iyl 2026 küçə məlumatı ilə model"], resolution: ["10 m model grid", "10 m model şəbəkəsi"], evidence: "modelled", reliability: 2,
     why: ["Buildings are treated as an average screen and aircraft are not included. Expect errors of 5 dB or more on single streets.", "Binalar orta ekran kimi götürülür, təyyarələr daxil deyil. Tək küçədə 5 dB və daha çox xəta gözləyin."], legend: { kind: "ramp", ramp: "noise", label: ["Estimated level in the daytime", "Gündüz üçün təxmini səviyyə"] },
   },
   {
@@ -80,7 +80,7 @@ export const LAYERS: LayerInfo[] = [
     id: "schools", icon: "school", group: "places", name: ["School zones", "Məktəb zonaları"],
     what: ["School grounds, and the area reachable within a 250 m walk.", "Məktəb əraziləri və 250 m piyada məsafədə olan zona."],
     source: [OSM], updated: ["3 Jul 2026", "3 iyl 2026"], resolution: ["Building or grounds", "Bina və ya ərazi"], evidence: "mapped", reliability: 4,
-    why: ["482 schools after removing courses and duplicates. Some schools may be missing or have an old name.", "Kurslar və təkrarlar çıxarıldıqdan sonra 482 məktəb. Bəzi məktəblər çatışmaya və ya köhnə adla ola bilər."], legend: { kind: "keys", items: [{ colour: "#247BA0", shape: "fill", label: ["250 m walk from a school", "Məktəbdən 250 m piyada"] }, { colour: "#12506B", shape: "dot", label: ["School", "Məktəb"] }] },
+    why: ["Courses and duplicates are taken out. Some schools may be missing or have an old name.", "Kurslar və təkrarlar çıxarılıb. Bəzi məktəblər çatışmaya və ya köhnə adla ola bilər."], legend: { kind: "keys", items: [{ colour: "#247BA0", shape: "fill", label: ["250 m walk from a school", "Məktəbdən 250 m piyada"] }, { colour: "#12506B", shape: "dot", label: ["School", "Məktəb"] }] },
   },
   {
     id: "crossings", icon: "crossing", group: "streets", name: ["Dangerous crossings", "Təhlükəli keçidlər"],

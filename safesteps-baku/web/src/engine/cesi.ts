@@ -16,9 +16,9 @@ export function curve(points: number[][], x: number): number {
   return points[points.length - 1][1];
 }
 
-export function combine(s: Scores): { score: number | null; low: number | null; high: number | null; coverage: number } {
+export function combine(s: Scores, W: Record<Indicator, number> = WEIGHT): { score: number | null; low: number | null; high: number | null; coverage: number } {
   let w = 0, sum = 0, known = 0;
-  for (const i of INDICATORS) { const v = s[i]; w += WEIGHT[i]; if (v != null) { known += WEIGHT[i]; sum += WEIGHT[i] * v; } }
+  for (const i of INDICATORS) { const v = s[i]; w += W[i]; if (v != null) { known += W[i]; sum += W[i] * v; } }
   const coverage = (known / w) * 100;
   const need = cfg.missing.required.every((r) => s[r as Indicator] != null);
   if (!need || coverage < cfg.missing.min_coverage) return { score: null, low: null, high: null, coverage };

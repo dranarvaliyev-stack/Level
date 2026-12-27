@@ -42,6 +42,7 @@ interface State {
   menu: boolean;
   /** hand-offs between sections */
   routeTo: { lon: number; lat: number; name: string } | null;
+  routeFrom: { lon: number; lat: number; name: string } | null;
   simTarget: { type: "school"; index: number } | { type: "block"; id: number } | null;
   auditSchool: number | null;
   set: (p: Partial<Omit<State, "set" | "toggleLayer">>) => void;
@@ -51,7 +52,7 @@ interface State {
 export const useStore = create<State>((set) => ({
   view: "home", lang: "en", theme: "light", basemap: "streets", threeD: true, panelOpen: true,
   layers: { streets: true }, layerOpacity: {}, colourBy: "cesi", airMode: "background", greenMode: "now", heatMode: "surface",
-  selection: null, highlight: null, timeline: { on: false, left: 2016, right: 2026 }, assistant: false, demo: false, menu: false, routeTo: null, simTarget: null, auditSchool: null,
+  selection: null, highlight: null, timeline: { on: false, left: 2016, right: 2026 }, assistant: false, demo: false, menu: false, routeTo: null, routeFrom: null, simTarget: null, auditSchool: null,
   set: (p) => set(p),
   toggleLayer: (id, on) => set((s) => ({ layers: { ...s.layers, [id]: on ?? !s.layers[id] } })),
 }));

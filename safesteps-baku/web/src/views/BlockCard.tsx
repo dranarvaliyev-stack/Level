@@ -102,6 +102,7 @@ export function BlockCard({ id }: { id: number }) {
             <Row k={t("Walk to a park of 0.5 ha or more", "0,5 ha+ parka piyada")} v={b.parkM == null ? "–" : metresText(b.parkM, lang)} e="mapped" />
           </dl>
           <p className="mt-3 text-[13px] text-ink3">{t("Source way:", "Mənbə:")} <a className="link" href={`https://www.openstreetmap.org/way/${b.way}`} target="_blank" rel="noreferrer">OpenStreetMap {b.way}</a>{t(". You can correct it there.", ". Orada düzəldə bilərsiniz.")}</p>
+          <p className="mt-1.5 text-[13px] text-ink3">{t("Look at the place, where pictures exist:", "Yerə baxın, şəkil olan yerlərdə:")} <a className="link" href={`https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${b.line[Math.floor(b.line.length / 2)][1]},${b.line[Math.floor(b.line.length / 2)][0]}`} target="_blank" rel="noreferrer">Google Street View</a>, <a className="link" href={`https://www.mapillary.com/app/?lat=${b.line[Math.floor(b.line.length / 2)][1]}&lng=${b.line[Math.floor(b.line.length / 2)][0]}&z=17`} target="_blank" rel="noreferrer">Mapillary</a></p>
         </Fold>
       )}
       {!whole && veg.length > 2 && (

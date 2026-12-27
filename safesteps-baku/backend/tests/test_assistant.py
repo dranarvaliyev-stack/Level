@@ -43,7 +43,7 @@ def test_request_and_reply(api, model):
     r = api.post("/assistant", json=ASK).json()
     k = model.calls[0]
     assert k["model"] == "claude-opus-5-6" and k["fallbacks"] == "default" and k["output_config"] == {"effort": "medium"} and "thinking" not in k
-    assert len(k["tools"]) == 11 and "Never call a place safe" in k["system"]
+    assert len(k["tools"]) == 12 and "Never call a place safe" in k["system"]
     # the thinking block must travel back untouched, or the next turn is refused
     assert r["stop_reason"] == "tool_use" and r["content"][0] == {"type": "thinking", "thinking": "", "signature": "sig"}
     nxt = ASK["messages"] + [{"role": "assistant", "content": r["content"]}, {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "tu_1", "content": "{}"}]}]

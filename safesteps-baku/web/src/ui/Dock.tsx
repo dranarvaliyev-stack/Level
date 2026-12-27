@@ -6,7 +6,7 @@ import { bus } from "@/map/bus";
 import { Icon } from "./icons";
 import { cx } from "./kit";
 
-export const PANEL_W = 408;
+export const PANEL_W = 408, ASSISTANT_W = 404;
 export function useWide(min = 900) {
   const [w, set] = useState(true);
   useEffect(() => { const m = matchMedia(`(min-width: ${min}px)`); const f = () => set(m.matches); f(); m.addEventListener("change", f); return () => m.removeEventListener("change", f); }, [min]);
@@ -19,7 +19,7 @@ export function Dock({ title, sub, children, footer, onBack, actions, flush }: {
   const [h, setH] = useState(0.5), [drag, setDrag] = useState<number | null>(null);
   const start = useRef({ y: 0, h: 0 }), body = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    bus.padding = wide ? { top: 56, bottom: 0, left: open ? PANEL_W : 0, right: 0 } : { top: 56, bottom: open ? h * innerHeight : 64, left: 0, right: 0 };
+    bus.padding = { ...bus.padding, ...(wide ? { top: 56, bottom: 0, left: open ? PANEL_W : 0 } : { top: 56, bottom: open ? h * innerHeight : 64, left: 0 }) }; // the right side belongs to the assistant
   }, [wide, open, h]);
   useEffect(() => { body.current?.scrollTo({ top: 0 }); }, [title]);
 

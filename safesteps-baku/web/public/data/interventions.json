@@ -1,0 +1,151 @@
+{
+  "version": "1.0.0",
+  "comment": "What each measure is assumed to change. The simulator changes these inputs and then runs the same index again. Nothing here is a promise: real effects depend on design, upkeep and enforcement.",
+  "local_cooling": {
+    "lst_per_canopy_pct": -0.0494,
+    "ci95": [
+      -0.0524,
+      -0.045
+    ],
+    "blocks": 147138,
+    "neighbourhoods": 933,
+    "r2": 0.3,
+    "note": "Estimated by the pipeline from Baku's own data: difference in summer surface temperature (degrees C) per percentage point of tree canopy, between blocks of the same district with the same elevation, distance to the sea and traffic. An association across places, not a measured effect of planting."
+  },
+  "tree": {
+    "crown_m2_mature": 28,
+    "years_to_mature": 12,
+    "spacing_m": 7,
+    "survival": 0.75,
+    "shade_share": 0.8
+  },
+  "measures": {
+    "trees": {
+      "colour": "#16A578",
+      "unit": "tree",
+      "en": "Plant street trees",
+      "az": "Küçə ağacları ək",
+      "why_en": "Crowns of about 28 m² after 12 years, 75% survival. More canopy, more shade, a cooler surface. No effect on PM2.5 or noise is claimed: studies find it small and uncertain.",
+      "why_az": "12 ildən sonra təxminən 28 m² çətir, 75% sağ qalma. Daha çox kölgə və sərin səth. PM2.5 və səs-küyə təsir iddia edilmir: araşdırmalar onu kiçik və qeyri-müəyyən sayır.",
+      "refs": [
+        "konijnendijk2023",
+        "own_regression"
+      ]
+    },
+    "crossing": {
+      "colour": "#F2F5F1",
+      "unit": "crossing",
+      "en": "Add pedestrian crossings",
+      "az": "Piyada keçidləri əlavə et",
+      "why_en": "Signal-controlled crossings bring the nearest crossing within 75 m. The draft Road Traffic law of December 2026 asks for one every 150 to 300 m.",
+      "why_az": "İşıqforlu keçid ən yaxın keçidi 75 m-ə qədər yaxınlaşdırır. 2026-cı ilin dekabr qanun layihəsi hər 150–300 m-dən bir keçid tələb edir.",
+      "refs": [
+        "draftlaw2026"
+      ]
+    },
+    "sidewalk": {
+      "colour": "#C9BFA8",
+      "unit": "m",
+      "en": "Widen sidewalks",
+      "az": "Səkiləri genişləndir",
+      "why_en": "A continuous, paved, step-free sidewalk on both sides, separated from traffic.",
+      "why_az": "Hər iki tərəfdə fasiləsiz, döşənmiş, pilləsiz, avtomobillərdən ayrılmış səki.",
+      "refs": [
+        "irap"
+      ]
+    },
+    "bike": {
+      "colour": "#247BA0",
+      "unit": "m",
+      "en": "Add a protected bicycle lane",
+      "az": "Qorunan velosiped zolağı",
+      "lanes_removed": 1,
+      "speed_factor": 0.93,
+      "flow_factor": 0.92,
+      "why_en": "Takes one traffic lane. Narrower roads are driven about 7% slower and carry slightly less traffic.",
+      "why_az": "Bir hərəkət zolağını götürür. Dar yolda sürət təxminən 7% azalır, axın bir az düşür.",
+      "refs": [
+        "nacto"
+      ]
+    },
+    "park": {
+      "colour": "#0F7A55",
+      "unit": "m²",
+      "en": "Create a pocket park",
+      "az": "Kiçik park yarat",
+      "canopy_pct": 45,
+      "vegetation_pct": 65,
+      "why_en": "A small park with 45% tree cover and 65% green ground, right next to the street.",
+      "why_az": "Küçənin yanında 45% ağac örtüyü və 65% yaşıl torpağı olan kiçik park.",
+      "refs": [
+        "konijnendijk2023",
+        "own_regression"
+      ]
+    },
+    "speed": {
+      "colour": "#DC4545",
+      "unit": "km/h",
+      "en": "Lower the speed limit",
+      "az": "Sürət həddini azalt",
+      "compliance": 0.8,
+      "why_en": "Drivers follow most of the reduction when the street design supports it: 80% is assumed. Noise falls with speed.",
+      "why_az": "Küçə dizaynı dəstəkləyəndə sürücülər azalmanın çoxuna əməl edir: 80% fərz olunur. Sürətlə birlikdə səs-küy də azalır.",
+      "refs": [
+        "hussain2019",
+        "crtn1988",
+        "draftlaw2026"
+      ]
+    },
+    "carfree": {
+      "colour": "#F59E42",
+      "unit": "",
+      "en": "Car-free school street",
+      "az": "Avtomobilsiz məktəb küçəsi",
+      "speed": 10,
+      "flow_factor": 0.1,
+      "why_en": "Closed to through traffic at school hours. Residents and emergency vehicles pass at walking pace: 90% less traffic at those hours.",
+      "why_az": "Dərs saatlarında tranzit nəqliyyata bağlıdır. Sakinlər və təcili yardım piyada sürəti ilə keçir: həmin saatlarda 90% az nəqliyyat.",
+      "refs": [
+        "schoolstreets"
+      ]
+    },
+    "lights": {
+      "colour": "#FFD877",
+      "unit": "lamp",
+      "en": "Install street lighting",
+      "az": "Küçə işıqlandırması quraşdır",
+      "spacing_m": 25,
+      "why_en": "Lamps every 25 m along the walking side.",
+      "why_az": "Piyada tərəfində hər 25 m-dən bir dirək.",
+      "refs": [
+        "osm"
+      ]
+    },
+    "shade": {
+      "colour": "#8FB7A8",
+      "unit": "m",
+      "en": "Shade the walkway",
+      "az": "Piyada yolunu kölgələndir",
+      "shade_pct": 70,
+      "why_en": "Pergolas or sails over 70% of the walkway. Works from the first day, unlike young trees.",
+      "why_az": "Piyada yolunun 70%-i üzərində perqola və ya yelkən. Cavan ağaclardan fərqli olaraq ilk gündən işləyir.",
+      "refs": [
+        "own_model"
+      ]
+    },
+    "parking": {
+      "colour": "#5BBE92",
+      "unit": "m²",
+      "en": "Turn parking into green space",
+      "az": "Dayanacağı yaşıllığa çevir",
+      "canopy_pct": 30,
+      "vegetation_pct": 55,
+      "why_en": "Asphalt becomes planted ground with trees. It also takes away the cars that hide children from drivers.",
+      "why_az": "Asfalt ağaclı torpağa çevrilir. Üstəlik uşaqları sürücülərdən gizlədən avtomobillər aradan qalxır.",
+      "refs": [
+        "own_regression",
+        "irap"
+      ]
+    }
+  }
+}

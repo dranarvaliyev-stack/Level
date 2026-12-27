@@ -14,6 +14,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app import db  # noqa: E402
+from app.config import settings  # noqa: E402
 
 DATA = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parents[2] / "web" / "public" / "data"
 IND = ["road", "air", "walk", "green", "noise", "light", "heat", "clean"]
@@ -86,8 +87,8 @@ async def main() -> None:
             q = f["properties"]; await c.execute("INSERT INTO green_spaces (kind, name, hectares, geom) VALUES (%s, %s, %s, ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON(%s), 4326)))", (q["k"], q.get("n"), q.get("ha"), json.dumps(f["geometry"])))
         for f in g("crossings.geojson")["features"]:
             q = f["properties"]; await c.execute("INSERT INTO crossings (osm_node, kind, speed, lanes, concern, geom) VALUES (%s, %s, %s, %s, %s, ST_SetSRID(ST_GeomFromGeoJSON(%s), 4326)) ON CONFLICT DO NOTHING", (q["o"], q.get("t"), q.get("v"), q.get("l"), q.get("k"), json.dumps(f["geometry"])))
-        for r in [("streets", "OpenStreetMap contributors", "ODbL 1.0", "2026-07-03"), ("canopy", "Meta and WRI CHMv2", "CC BY 4.0", "2019-10/2019-11"), ("vegetation", "Copernicus Sentinel-2 L2A", "Copernicus open licence", "2026-07-23/2026-08-22"), ("surface_temperature", "USGS Landsat 8/9 Collection 2", "Public domain", "2024-06/2026-08"), ("pm25", "ACAG SatPM2.5 V6.GL.02.02", "CC BY 4.0", "2020/2022"), ("children", "WorldPop R2025A under 18", "CC BY 4.0", "2026"), ("elevation", "NASADEM", "Public domain", "2000-02")]:
-            await c.execute("INSERT INTO datasets (id, source, licence, data_date) VALUES (%s, %s, %s, %s)", r)
+        for x in json.loads((settings().shared_dir / "datasets.json").read_text(encoding="utf-8"))["used"]:
+            await c.execute("INSERT INTO datasets (id, source, licence, data_date) VALUES (%s, %s, %s, %s)", (x["id"], f"{x['name']}. {x['by']}", x["licence"], x["date"]))
     async with p.connection() as c:
         await c.execute("ANALYZE streets"); await c.execute("ANALYZE schools")
     print(f"loaded {len(ds)} districts, {len(sch)} schools, {n} street blocks")
